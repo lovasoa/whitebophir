@@ -1,15 +1,19 @@
 import * as fsp from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { getLocalGeometryBounds } from "../../client-data/js/message_common.js";
 import {
-  boardJsonPath,
-  parseLegacyStoredBoard,
-} from "../../server/persistence/legacy_json_board_source.mjs";
+  createDefaultSvgExtent,
+  extendSvgExtentForItem,
+} from "../../server/board/svg_extent.mjs";
 import {
   parseStoredSvgItem,
   summarizeStoredSvgItem,
 } from "../../server/persistence/stored_svg_item_codec.mjs";
-import { boardSvgPath } from "../../server/persistence/svg_board_store.mjs";
+import {
+  boardSvgPath,
+  writeBoardState,
+} from "../../server/persistence/svg_board_store.mjs";
 import {
   parseStoredSvgEnvelope,
   parseStoredSvgItems,
@@ -52,11 +56,19 @@ export async function writeBoard(
   dataPath: string,
   name: string,
   storedBoard: StoredBoard,
+  metadata = { readonly: false },
 ) {
-  await fsp.writeFile(
-    boardJsonPath(name, dataPath),
-    JSON.stringify(storedBoard),
-  );
+  const svgExtent = createDefaultSvgExtent();
+  for (const item of Object.values(storedBoard)) {
+    extendSvgExtentForItem(svgExtent, {
+      bounds: getLocalGeometryBounds(item),
+      transform: item.transform,
+    });
+  }
+  await writeBoardState(name, storedBoard, metadata, 0, {
+    historyDir: dataPath,
+    svgExtent,
+  });
 }
 
 export async function readStoredBoard(dataPath: string, name: string) {
@@ -64,14 +76,6 @@ export async function readStoredBoard(dataPath: string, name: string) {
     return parseStoredSvgBoard(
       await fsp.readFile(boardSvgPath(name, dataPath), "utf8"),
     );
-  } catch (error: any) {
-    if (error?.code !== "ENOENT") throw error;
-  }
-
-  try {
-    return parseLegacyStoredBoard(
-      JSON.parse(await fsp.readFile(boardJsonPath(name, dataPath), "utf8")),
-    ).board as StoredBoard;
   } catch (error: any) {
     if (error?.code !== "ENOENT") throw error;
   }

@@ -219,21 +219,12 @@ function updateRootMetadata(prefix, metadata, seq, svgExtent) {
 }
 
 /**
+ * @param {{prefix: string, suffix: string}} envelope
  * @param {string[]} itemTags
  * @returns {string}
  */
-function joinStoredSvgItems(itemTags) {
-  return itemTags.join("");
-}
-
-/**
- * @param {string} prefix
- * @param {string[]} itemTags
- * @param {string} suffix
- * @returns {string}
- */
-function serializeStoredSvgEnvelope(prefix, itemTags, suffix) {
-  return `${prefix}${joinStoredSvgItems(itemTags)}${suffix}`;
+function serializeStoredSvgEnvelope({ prefix, suffix }, itemTags) {
+  return `${prefix}${itemTags.join("")}${suffix}`;
 }
 
 /**

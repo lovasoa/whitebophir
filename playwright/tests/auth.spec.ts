@@ -17,23 +17,29 @@ test.describe("JWT auth and readonly flows", () => {
     const clearSelector =
       "rect[x='100'][y='100'][width='200'][height='200'][stroke='#ff00ff']";
 
-    await server.writeBoard(server.dataPath, "readonly-test", {
-      __wbo_meta__: { readonly: true },
-    });
-    await server.writeBoard(server.dataPath, "readonly-clear", {
-      __wbo_meta__: { readonly: true },
-      "readonly-clear-rect": {
-        type: "rect",
-        id: "readonly-clear-rect",
-        tool: "rectangle",
-        x: 10,
-        y: 10,
-        x2: 30,
-        y2: 30,
-        color: "#ff00ff",
-        size: 4,
+    await server.writeBoard(
+      server.dataPath,
+      "readonly-test",
+      {},
+      { readonly: true },
+    );
+    await server.writeBoard(
+      server.dataPath,
+      "readonly-clear",
+      {
+        "readonly-clear-rect": {
+          id: "readonly-clear-rect",
+          tool: "rectangle",
+          x: 100,
+          y: 100,
+          x2: 300,
+          y2: 300,
+          color: "#ff00ff",
+          size: 40,
+        },
       },
-    });
+      { readonly: true },
+    );
 
     await boardPage.gotoBoard("readonly-test", {
       token: TOKENS.readOnlyViewer,
@@ -172,9 +178,12 @@ test.describe("public authless flows", () => {
     const selector =
       "rect[x='10'][y='10'][width='20'][height='20'][stroke='#123456']";
 
-    await server.writeBoard(server.dataPath, "readonly-public", {
-      __wbo_meta__: { readonly: true },
-    });
+    await server.writeBoard(
+      server.dataPath,
+      "readonly-public",
+      {},
+      { readonly: true },
+    );
 
     await boardPage.gotoBoard("readonly-public");
     await expect(boardPage.tool("hand")).toBeVisible();
@@ -202,9 +211,12 @@ test.describe("public authless flows", () => {
     server,
     page,
   }) => {
-    await server.writeBoard(server.dataPath, "readonly-optimistic-public", {
-      __wbo_meta__: { readonly: true },
-    });
+    await server.writeBoard(
+      server.dataPath,
+      "readonly-optimistic-public",
+      {},
+      { readonly: true },
+    );
 
     await boardPage.gotoBoard("readonly-optimistic-public");
     await boardPage.waitForSocketConnected();

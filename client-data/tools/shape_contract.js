@@ -8,51 +8,11 @@
  * @typedef {{escapeHtml: (value: string) => string, numberOrZero: (value: unknown) => number, renderTransformAttribute: (transform: SvgTransform | undefined) => string}} StoredShapeSerializeHelpers
  * @typedef {{id: string, opacity?: number, transform?: SvgTransform, decorateStoredItemData: (data: object, opacity: number | undefined, transform: SvgTransform | undefined) => object, decodedTextLength: (value: string) => number, parseNumber: (value: unknown) => number | undefined, readStoredSvgAttribute: (entry: StoredSvgEntry, name: string) => string | undefined}} StoredShapeSummaryHelpers
  * @typedef {{readStoredSvgAttribute: (entry: StoredSvgEntry, name: string) => string | undefined, unescapeHtml: (value: string) => string}} StoredShapeParseHelpers
- * @typedef {ReadonlyArray<string>} UpdatableFields
- * @typedef {Readonly<Record<number, Readonly<Record<string, string>>>>} LiveMessageFields
- * @typedef {{toolId: string, toolCode: import("../../types/app-runtime").ToolCode, storedTagName?: string, shapeTool?: boolean, updatableFields?: UpdatableFields, drawsOnBoard?: boolean, payloadKind?: "inline" | "text" | "children", liveMessageFields?: LiveMessageFields, summarizeStoredSvgItem: (entry: StoredSvgEntry, paintOrder: number | undefined, helpers: StoredShapeSummaryHelpers) => StoredShapeSummary | null, serializeStoredSvgItem: (item: StoredShapeItem, helpers: StoredShapeSerializeHelpers) => string, parseStoredSvgItem?: (summary: StoredShapeSummary, entry: StoredSvgEntry, helpers: StoredShapeParseHelpers) => StoredShapeItem | null}} ToolContract
+ * @typedef {{summarizeStoredSvgItem: (entry: StoredSvgEntry, paintOrder: number | undefined, helpers: StoredShapeSummaryHelpers) => StoredShapeSummary | null, serializeStoredSvgItem: (item: StoredShapeItem, helpers: StoredShapeSerializeHelpers) => string, parseStoredSvgItem?: (summary: StoredShapeSummary, entry: StoredSvgEntry, helpers: StoredShapeParseHelpers) => StoredShapeItem | null}} StoredToolCodec
  */
 
 /**
- * @param {number} x1
- * @param {number} y1
- * @param {number} x2
- * @param {number} y2
- * @returns {{x: number, y: number, width: number, height: number}}
- */
-export function normalizeRectBounds(x1, y1, x2, y2) {
-  return {
-    x: Math.min(x1, x2),
-    y: Math.min(y1, y2),
-    width: Math.abs(x2 - x1),
-    height: Math.abs(y2 - y1),
-  };
-}
-
-/**
- * @param {StoredShapeSummary} shape
- * @param {number | undefined} opacity
- * @param {SvgTransform | undefined} transform
- * @param {(data: object, opacity: number | undefined, transform: SvgTransform | undefined) => object} decorateStoredItemData
- * @returns {StoredShapeSummary}
- */
-export function summarizeStoredShape(
-  shape,
-  opacity,
-  transform,
-  decorateStoredItemData,
-) {
-  return {
-    id: shape.id,
-    tool: shape.tool,
-    paintOrder: shape.paintOrder,
-    data: decorateStoredItemData(shape.data, opacity, transform),
-    localBounds: shape.localBounds,
-  };
-}
-
-/**
- * @param {"rect" | "ellipse" | "line"} tagName
+ * @param {string} tagName
  * @param {string} attrs
  * @param {StoredShapeItem} item
  * @param {StoredShapeSerializeHelpers} helpers

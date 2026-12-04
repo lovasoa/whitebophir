@@ -1,8 +1,4 @@
-import { TOOL_BY_ID } from "../manifest.js";
-import {
-  createShapeToolBoot,
-  makeLineShapeUpdateMessage,
-} from "../shape_tool.js";
+import { createShapeToolBoot } from "../shape_tool.js";
 
 export {
   cancelShapeToolTouchGesture as cancelTouchGesture,
@@ -16,36 +12,26 @@ export {
   releaseShapeTool as release,
 } from "../shape_tool.js";
 
-const definition = TOOL_BY_ID["straight-line"];
-
-/** @typedef {import("../shape_tool.js").ShapeCreateMessage<typeof definition.id>} StraightLineCreateMessage */
-/** @typedef {import("../shape_tool.js").ShapeLineUpdateMessage<typeof definition.id>} StraightLineUpdateMessage */
-const secondary = {
-  name: "Straight line",
-  icon: "tools/straight-line/icon-straight.svg",
-  active: false,
-};
-
-/** @type {import("../shape_tool.js").ShapeToolConfig} */
-const config = {
-  definition,
-  secondary,
-  uidPrefix: "s",
-  constrainEndPosition: (state, x, y) => {
-    const start = state.currentShape;
-    if (!start) return;
-    if (state.secondary?.active) {
-      let alpha = Math.atan2(y - start.y, x - start.x);
-      const d = Math.hypot(y - start.y, x - start.x);
-      const increment = (2 * Math.PI) / 16;
-      alpha = Math.round(alpha / increment) * increment;
-      x = state.coordinates.toBoardCoordinate(start.x + d * Math.cos(alpha));
-      y = state.coordinates.toBoardCoordinate(start.y + d * Math.sin(alpha));
-    }
-    state.endX = x;
-    state.endY = y;
+export const boot = createShapeToolBoot({
+  toolId: "straight-line",
+  secondary: {
+    name: "Straight line",
+    icon: "icon-straight.svg",
+    constrain(state, start, x, y) {
+      const dx = x - start.x;
+      const dy = y - start.y;
+      const step = Math.PI / 8;
+      const angle = Math.round(Math.atan2(dy, dx) / step) * step;
+      const length = Math.hypot(dy, dx);
+      state.endX = state.coordinates.toBoardCoordinate(
+        start.x + length * Math.cos(angle),
+      );
+      state.endY = state.coordinates.toBoardCoordinate(
+        start.y + length * Math.sin(angle),
+      );
+    },
   },
-  makeUpdateMessage: makeLineShapeUpdateMessage,
+  uidPrefix: "s",
   applyShapeGeometry: (shape, data) => {
     const line = /** @type {SVGLineElement} */ (shape);
     if (typeof data.x === "number" && typeof data.y === "number") {
@@ -55,6 +41,4 @@ const config = {
     line.x2.baseVal.value = data.x2;
     line.y2.baseVal.value = data.y2;
   },
-};
-
-export const boot = createShapeToolBoot(config);
+});

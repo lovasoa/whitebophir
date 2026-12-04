@@ -2,12 +2,10 @@ import { MutationType } from "../client-data/js/mutation_type.js";
 import { SocketEvents } from "../client-data/js/socket_events.js";
 import type * as ClearTool from "../client-data/tools/clear/index.js";
 import type * as CursorTool from "../client-data/tools/cursor/index.js";
-import type * as EllipseTool from "../client-data/tools/ellipse/index.js";
 import type * as EraserTool from "../client-data/tools/eraser/index.js";
 import type * as HandTool from "../client-data/tools/hand/index.js";
 import type * as PencilTool from "../client-data/tools/pencil/index.js";
-import type * as RectangleTool from "../client-data/tools/rectangle/index.js";
-import type * as StraightLineTool from "../client-data/tools/straight-line/index.js";
+import type { ShapeToolMessage } from "../client-data/tools/shape_tool.js";
 import type * as TextTool from "../client-data/tools/text/index.js";
 import { TOOL_CODE_BY_ID } from "../client-data/tools/tool-order.js";
 
@@ -73,24 +71,6 @@ export type PencilCreateMessage =
 export type PencilAppendMessage =
   WithMessageMetadata<PencilTool.PencilAppendMessage>;
 
-export type StraightLineCreateMessage =
-  WithMessageMetadata<StraightLineTool.StraightLineCreateMessage>;
-
-export type StraightLineUpdateMessage =
-  WithMessageMetadata<StraightLineTool.StraightLineUpdateMessage>;
-
-export type RectangleCreateMessage =
-  WithMessageMetadata<RectangleTool.RectangleCreateMessage>;
-
-export type RectangleUpdateMessage =
-  WithMessageMetadata<RectangleTool.RectangleUpdateMessage>;
-
-export type EllipseCreateMessage =
-  WithMessageMetadata<EllipseTool.EllipseCreateMessage>;
-
-export type EllipseUpdateMessage =
-  WithMessageMetadata<EllipseTool.EllipseUpdateMessage>;
-
 export type TextCreateMessage = WithMessageMetadata<TextTool.TextCreateMessage>;
 
 export type TextUpdateMessage = WithMessageMetadata<TextTool.TextUpdateMessage>;
@@ -127,12 +107,7 @@ export type CursorMessage = WithMessageMetadata<CursorTool.CursorMessage>;
 export type BoardMessage =
   | PencilCreateMessage
   | PencilAppendMessage
-  | StraightLineCreateMessage
-  | StraightLineUpdateMessage
-  | RectangleCreateMessage
-  | RectangleUpdateMessage
-  | EllipseCreateMessage
-  | EllipseUpdateMessage
+  | WithMessageMetadata<ShapeToolMessage>
   | TextCreateMessage
   | TextUpdateMessage
   | EraserDeleteMessage

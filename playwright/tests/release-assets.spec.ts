@@ -120,14 +120,13 @@ test("an unavailable replay tool asks for refresh without reconnecting or losing
   await server.writeBoard(server.dataPath, "late-release", {
     seed: {
       tool: "rectangle",
-      type: "rect",
       id: "seed",
-      x: 100,
-      y: 100,
-      x2: 150,
-      y2: 150,
+      x: 1000,
+      y: 1000,
+      x2: 1500,
+      y2: 1500,
       color: "#123456",
-      size: 4,
+      size: 40,
     },
   });
   let rejectTool!: () => void;

@@ -50,12 +50,6 @@ const OBSERVABILITY_PATH = path.join(
 const SERVER_PATH = path.join(ROOT, "server", "server.mjs");
 const BOARD_DATA_PATH = path.join(ROOT, "server", "board", "data.mjs");
 const TEMPLATING_PATH = path.join(ROOT, "server", "http", "templating.mjs");
-const CREATE_SVG_PATH = path.join(
-  ROOT,
-  "server",
-  "persistence",
-  "create_svg.mjs",
-);
 const CHECK_OUTPUT_DIRECTORY_PATH = path.join(
   ROOT,
   "server",
@@ -77,7 +71,6 @@ const TRACING_MODULES_TO_CLEAR = [
   SERVER_PATH,
   BOARD_DATA_PATH,
   TEMPLATING_PATH,
-  CREATE_SVG_PATH,
   CHECK_OUTPUT_DIRECTORY_PATH,
   CLIENT_CONFIGURATION_PATH,
   JWTAUTH_PATH,
@@ -437,7 +430,6 @@ test("preview requests continue traceparent and create a child render span", asy
     [
       SERVER_PATH,
       TEMPLATING_PATH,
-      CREATE_SVG_PATH,
       CHECK_OUTPUT_DIRECTORY_PATH,
       CLIENT_CONFIGURATION_PATH,
       JWTAUTH_PATH,
@@ -469,7 +461,6 @@ test("static asset requests do not create spans", async () => {
     [
       SERVER_PATH,
       TEMPLATING_PATH,
-      CREATE_SVG_PATH,
       CHECK_OUTPUT_DIRECTORY_PATH,
       CLIENT_CONFIGURATION_PATH,
       JWTAUTH_PATH,

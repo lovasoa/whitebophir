@@ -68,6 +68,32 @@ test("stored svg item codec scans path summaries without hydrating points", () =
   });
 });
 
+test("stored shapes preserve rounded ellipse centers and directed line endpoints", () => {
+  const shape = { id: "shape", x: 9, y: 7, x2: 2, y2: 4, size: 3 };
+  assert.match(
+    serializeStoredSvgItem({ ...shape, tool: "ellipse" }),
+    /^<ellipse id="shape" cx="6" cy="6" rx="3\.5" ry="1\.5"/,
+  );
+  assert.match(
+    serializeStoredSvgItem({ ...shape, tool: "straight-line" }),
+    /^<line id="shape" x1="9" y1="7" x2="2" y2="4"/,
+  );
+  assert.deepEqual(
+    summarizeStoredSvgItem({
+      tagName: "line",
+      id: "shape",
+      rawAttributes: 'x1="9" y1="7" x2="2" y2="4" stroke-width="3"',
+    }),
+    {
+      id: "shape",
+      tool: "straight-line",
+      paintOrder: undefined,
+      data: { x: 9, y: 7, x2: 2, y2: 4, size: 3, color: "#000000" },
+      localBounds: { minX: 2, minY: 4, maxX: 9, maxY: 7 },
+    },
+  );
+});
+
 test("stored svg item summaries stay payload-light for cold loads", () => {
   assert.deepEqual(
     summarizeStoredSvgItem(

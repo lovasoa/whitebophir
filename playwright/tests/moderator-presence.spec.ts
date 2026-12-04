@@ -94,15 +94,14 @@ test("selection follows live edit access and cancels an interrupted move", async
 }, testInfo) => {
   await server.writeBoard(server.dataPath, "moderated", {
     shape: {
-      type: "rect",
       id: "shape",
       tool: "rectangle",
-      x: 360,
-      y: 320,
-      x2: 420,
-      y2: 360,
+      x: 3600,
+      y: 3200,
+      x2: 4200,
+      y2: 3600,
       color: "#123456",
-      size: 4,
+      size: 40,
     },
   });
   await boardPage.gotoBoard("moderated");

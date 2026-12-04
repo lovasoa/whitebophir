@@ -121,18 +121,22 @@ test.describe("single-page interactions", () => {
   }) => {
     const boardName = "copy-chain-peer-delete";
     const rectangle = {
-      type: "rect",
       tool: "rectangle",
-      x: 100,
-      y: 100,
-      x2: 160,
-      y2: 140,
+      x: 1000,
+      y: 1000,
+      x2: 1600,
+      y2: 1400,
       color: "#123456",
-      size: 4,
+      size: 40,
     };
     await server.writeBoard(server.dataPath, boardName, {
       "seed-rect": { ...rectangle, id: "seed-rect" },
-      "unrelated-rect": { ...rectangle, id: "unrelated-rect", x: 250, x2: 310 },
+      "unrelated-rect": {
+        ...rectangle,
+        id: "unrelated-rect",
+        x: 2500,
+        x2: 3100,
+      },
     });
     const peer = await context.newPage();
     const peerBoard = createBoardPage(peer, server);
@@ -231,15 +235,14 @@ test.describe("single-page interactions", () => {
     const boardName = "selector-peer-delete";
     await server.writeBoard(server.dataPath, boardName, {
       "seed-rect": {
-        type: "rect",
         id: "seed-rect",
         tool: "rectangle",
-        x: 100,
-        y: 100,
-        x2: 160,
-        y2: 140,
+        x: 1000,
+        y: 1000,
+        x2: 1600,
+        y2: 1400,
         color: "#123456",
-        size: 4,
+        size: 40,
       },
     });
     const peer = await context.newPage();
@@ -312,14 +315,13 @@ test.describe("single-page interactions", () => {
     await server.writeBoard(server.dataPath, boardName, {
       rectangle: {
         id: "rectangle",
-        type: "rect",
         tool: "rectangle",
-        x: 300,
-        y: 300,
-        x2: 360,
-        y2: 340,
+        x: 3000,
+        y: 3000,
+        x2: 3600,
+        y2: 3400,
         color: "#123456",
-        size: 4,
+        size: 40,
       },
     });
     await boardPage.gotoBoard(boardName);
@@ -390,15 +392,14 @@ test.describe("single-page interactions", () => {
   }) => {
     await server.writeBoard(server.dataPath, "selector-test", {
       "seed-rect": {
-        type: "rect",
         id: "seed-rect",
         tool: "rectangle",
-        x: 100,
-        y: 100,
-        x2: 160,
-        y2: 140,
+        x: 1000,
+        y: 1000,
+        x2: 1600,
+        y2: 1400,
         color: "#123456",
-        size: 4,
+        size: 40,
       },
     });
 
@@ -878,15 +879,14 @@ test.describe("single-page interactions", () => {
   }) => {
     await server.writeBoard(server.dataPath, "hand-transform-extent-test", {
       "seed-rect": {
-        type: "rect",
         id: "seed-rect",
         tool: "rectangle",
-        x: 100,
-        y: 100,
-        x2: 160,
-        y2: 140,
+        x: 1000,
+        y: 1000,
+        x2: 1600,
+        y2: 1400,
         color: "#123456",
-        size: 4,
+        size: 40,
       },
     });
 
@@ -1101,15 +1101,14 @@ test.describe("single-page interactions", () => {
   }) => {
     await server.writeBoard(server.dataPath, "download-test", {
       "download-rect": {
-        type: "rect",
         id: "download-rect",
         tool: "rectangle",
-        x: 100,
-        y: 100,
-        x2: 160,
-        y2: 140,
+        x: 1000,
+        y: 1000,
+        x2: 1600,
+        y2: 1400,
         color: "#123456",
-        size: 4,
+        size: 40,
       },
     });
 
@@ -1140,43 +1139,44 @@ test.describe("single-page interactions", () => {
     page,
     context,
   }, testInfo) => {
-    await server.writeBoard(server.dataPath, "selection-download", {
-      __wbo_meta__: { readonly: true },
-      "selected-back": {
-        type: "rect",
-        id: "selected-back",
-        tool: "rectangle",
-        x: 200,
-        y: 150,
-        x2: 260,
-        y2: 190,
-        color: "#123456",
-        size: 4,
-        transform: { a: 1.5, b: 0, c: 0, d: 2, e: 100, f: 100 },
+    await server.writeBoard(
+      server.dataPath,
+      "selection-download",
+      {
+        "selected-back": {
+          id: "selected-back",
+          tool: "rectangle",
+          x: 2000,
+          y: 1500,
+          x2: 2600,
+          y2: 1900,
+          color: "#123456",
+          size: 40,
+          transform: { a: 1.5, b: 0, c: 0, d: 2, e: 1000, f: 1000 },
+        },
+        "selected-front": {
+          id: "selected-front",
+          tool: "straight-line",
+          x: 2200,
+          y: 1600,
+          x2: 2800,
+          y2: 1600,
+          color: "#ff0000",
+          size: 60,
+        },
+        unselected: {
+          id: "unselected",
+          tool: "rectangle",
+          x: 8000,
+          y: 1500,
+          x2: 8500,
+          y2: 1900,
+          color: "#123456",
+          size: 40,
+        },
       },
-      "selected-front": {
-        type: "line",
-        id: "selected-front",
-        tool: "straight-line",
-        x: 220,
-        y: 160,
-        x2: 280,
-        y2: 160,
-        color: "#ff0000",
-        size: 6,
-      },
-      unselected: {
-        type: "rect",
-        id: "unselected",
-        tool: "rectangle",
-        x: 800,
-        y: 150,
-        x2: 850,
-        y2: 190,
-        color: "#123456",
-        size: 4,
-      },
-    });
+      { readonly: true },
+    );
     await boardPage.gotoBoard("selection-download");
     await boardPage.waitForSocketConnected();
     await expect(boardPage.tool("pencil")).toBeHidden();
@@ -1257,15 +1257,14 @@ test.describe("single-page interactions", () => {
   }) => {
     await server.writeBoard(server.dataPath, "selector-advanced-test", {
       "seed-rect": {
-        type: "rect",
         id: "seed-rect",
         tool: "rectangle",
-        x: 100,
-        y: 100,
-        x2: 160,
-        y2: 140,
+        x: 1000,
+        y: 1000,
+        x2: 1600,
+        y2: 1400,
         color: "#123456",
-        size: 4,
+        size: 40,
       },
     });
 
@@ -1302,9 +1301,7 @@ test.describe("single-page interactions", () => {
       server.dataPath,
       "selector-advanced-test",
       (storedBoard) => {
-        const ids = Object.keys(storedBoard).filter(
-          (id) => id !== "__wbo_meta__",
-        );
+        const ids = Object.keys(storedBoard);
         return ids.length === 1 && ids[0] !== "seed-rect";
       },
     );

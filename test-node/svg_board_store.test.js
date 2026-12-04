@@ -11,7 +11,6 @@ const { executionCount, withEnv } = require("./test_helpers.js");
 
 const svgEnvelope = require("../server/persistence/svg_envelope.mjs");
 const svgBoardStore = require("../server/persistence/svg_board_store.mjs");
-const legacyJsonBoardSource = require("../server/persistence/legacy_json_board_source.mjs");
 const storedSvgItemCodec = require("../server/persistence/stored_svg_item_codec.mjs");
 const { copyCanonicalItem } = require("../server/board/canonical_items.mjs");
 const applicationRoots = [
@@ -26,15 +25,6 @@ const applicationRoots = [
  */
 function svgPath(boardName, historyDir) {
   return svgBoardStore.boardSvgPath(boardName, historyDir);
-}
-
-/**
- * @param {string} boardName
- * @param {string} historyDir
- * @returns {string}
- */
-function jsonPath(boardName, historyDir) {
-  return svgBoardStore.boardJsonPath(boardName, historyDir);
 }
 
 /**
@@ -146,10 +136,6 @@ test("board file paths use board names directly", () => {
   assert.equal(
     path.basename(svgBoardStore.boardSvgPath("тест-board", "/tmp/history")),
     "board-тест-board.svg",
-  );
-  assert.equal(
-    path.basename(svgBoardStore.boardJsonPath("тест-board", "/tmp/history")),
-    "board-тест-board.json",
   );
 });
 
@@ -269,7 +255,7 @@ function summarizeStoredSvg(svg) {
 /**
  * @param {string} boardName
  * @param {string} historyDir
- * @returns {Promise<{board: {[name: string]: any}, metadata: {readonly: boolean}, seq: number, source: "svg" | "json" | "empty"}>}
+ * @returns {Promise<{board: {[name: string]: any}, metadata: {readonly: boolean}, seq: number, source: "svg" | "empty"}>}
  */
 async function readPersistedBoardState(boardName, historyDir) {
   try {
@@ -281,27 +267,6 @@ async function readPersistedBoardState(boardName, historyDir) {
         ),
       ),
       source: "svg",
-    };
-  } catch (error) {
-    if (
-      error &&
-      typeof error === "object" &&
-      "code" in error &&
-      error.code !== "ENOENT"
-    ) {
-      throw error;
-    }
-  }
-
-  try {
-    const parsed = await legacyJsonBoardSource.readLegacyBoardState(boardName, {
-      historyDir,
-    });
-    return {
-      board: parsed.board,
-      metadata: parsed.metadata,
-      seq: 0,
-      source: "json",
     };
   } catch (error) {
     if (
@@ -475,95 +440,6 @@ test("writeBoardState preserves the shell and rejects broken document structure"
       await fs.readFile(svgPath(boardName, historyDir), "utf8"),
       brokenSvg,
     );
-  });
-});
-
-test("local persisted-board helper falls back to legacy json when svg is absent", {
-  concurrency: false,
-}, async () => {
-  const historyDir = await fs.mkdtemp(
-    path.join(os.tmpdir(), "wbo-svg-store-json-fallback-"),
-  );
-
-  await withEnv({ WBO_HISTORY_DIR: historyDir }, async () => {
-    await fs.writeFile(
-      jsonPath("legacy-board", historyDir),
-      JSON.stringify({
-        __wbo_meta__: { readonly: true },
-        "rect-1": {
-          id: "rect-1",
-          tool: "rectangle",
-          type: "rect",
-          x: 1,
-          y: 2,
-          x2: 3,
-          y2: 4,
-          color: "#abcdef",
-          size: 5,
-        },
-      }),
-      "utf8",
-    );
-
-    const state = await readPersistedBoardState("legacy-board", historyDir);
-
-    assert.equal(state.source, "json");
-    assert.equal(state.metadata.readonly, true);
-    assert.equal(state.seq, 0);
-    assert.equal(state.board["rect-1"].tool, "rectangle");
-  });
-});
-
-test("local persisted-board helper prefers authoritative svg over stale legacy json", {
-  concurrency: false,
-}, async () => {
-  const historyDir = await fs.mkdtemp(
-    path.join(os.tmpdir(), "wbo-svg-store-svg-preferred-"),
-  );
-
-  await withEnv({ WBO_HISTORY_DIR: historyDir }, async () => {
-    await fs.writeFile(
-      jsonPath("svg-preferred", historyDir),
-      JSON.stringify({
-        "rect-json": {
-          id: "rect-json",
-          tool: "rectangle",
-          x: 0,
-          y: 0,
-          x2: 1,
-          y2: 1,
-          color: "#000000",
-          size: 1,
-        },
-      }),
-      "utf8",
-    );
-    await writeBoardState(
-      "svg-preferred",
-      {
-        "rect-svg": {
-          id: "rect-svg",
-          tool: "rectangle",
-          type: "rect",
-          x: 10,
-          y: 20,
-          x2: 30,
-          y2: 40,
-          color: "#123456",
-          size: 4,
-        },
-      },
-      { readonly: true },
-      7,
-      historyDir,
-    );
-
-    const state = await readPersistedBoardState("svg-preferred", historyDir);
-
-    assert.equal(state.source, "svg");
-    assert.equal(state.metadata.readonly, true);
-    assert.equal(state.seq, 7);
-    assert.deepEqual(Object.keys(state.board), ["rect-svg"]);
   });
 });
 
@@ -802,67 +678,6 @@ test("readBoardDocumentState returns metadata and streaming source details for s
   });
 });
 
-test("readBoardDocumentState falls back to legacy json metadata and generated inline rendering", async (t) => {
-  const historyDir = await fs.mkdtemp(
-    path.join(os.tmpdir(), "wbo-svg-store-document-state-json-"),
-  );
-  const boardName = "document-state-json";
-  const source = jsonPath(boardName, historyDir);
-  t.after(() => {
-    t.mock.restoreAll();
-    return fs.rm(historyDir, { recursive: true, force: true });
-  });
-
-  await withEnv({ WBO_HISTORY_DIR: historyDir }, async () => {
-    await fs.writeFile(
-      source,
-      JSON.stringify({
-        __wbo_meta__: { readonly: true },
-        "rect-1": {
-          id: "rect-1",
-          tool: "rectangle",
-          x: 1,
-          y: 2,
-          x2: 30,
-          y2: 40,
-          color: "#123456",
-          size: 4,
-        },
-      }),
-      "utf8",
-    );
-
-    // NTFS caps hard links per file at 1,024; 1,000 keeps the fixture portable.
-    const unusedCount = process.platform === "win32" ? 1_000 : 10_000;
-    for (let i = 0; i < unusedCount; i++) {
-      await fs.link(source, jsonPath(`unused-${i}`, historyDir));
-    }
-    const rejectDirectoryScan = () => {
-      assert.fail(
-        "Board metadata must look up named files without enumerating history",
-      );
-    };
-    t.mock.method(fs, "readdir", rejectDirectoryScan);
-    t.mock.method(fs, "opendir", rejectDirectoryScan);
-    t.mock.method(fsSync, "readdir", rejectDirectoryScan);
-    t.mock.method(fsSync, "readdirSync", rejectDirectoryScan);
-    t.mock.method(fsSync, "opendir", rejectDirectoryScan);
-    t.mock.method(fsSync, "opendirSync", rejectDirectoryScan);
-    assert.equal(
-      (await readBoardDocumentState("new-board", historyDir)).source,
-      "generated",
-    );
-    const state = await readBoardDocumentState(boardName, historyDir);
-
-    assert.deepEqual(state.metadata, { readonly: true, seq: 0 });
-    assert.equal(state.source, "generated");
-    assert.equal(state.byteLength, 0);
-    assert.ok(state.inlineBoardSvg);
-    assert.match(state.inlineBoardSvg, /data-wbo-readonly="true"/);
-    assert.match(state.inlineBoardSvg, /id="rect-1"/);
-  });
-});
-
 test("readCanonicalBoardState eagerly loads canonical stored svg items", async () => {
   const historyDir = await fs.mkdtemp(
     path.join(os.tmpdir(), "wbo-svg-store-parse-items-svg-"),
@@ -944,120 +759,6 @@ test("local stored-svg summary helper derives minimal pencil summaries", () => {
   });
 });
 
-test("readCanonicalBoardState migrates legacy json to svg before canonical load", async () => {
-  const historyDir = await fs.mkdtemp(
-    path.join(os.tmpdir(), "wbo-svg-store-parse-items-json-"),
-  );
-
-  await withEnv({ WBO_HISTORY_DIR: historyDir }, async () => {
-    await fs.writeFile(
-      jsonPath("parse-items-json", historyDir),
-      JSON.stringify({
-        "rect-1": {
-          id: "rect-1",
-          tool: "Rectangle",
-          x: 1,
-          y: 2,
-          x2: 3,
-          y2: 4,
-          color: "#abcdef",
-          size: 5,
-        },
-        "text-1": {
-          id: "text-1",
-          tool: "Text",
-          x: 5,
-          y: 6,
-          txt: "hello",
-          size: 18,
-          color: "#654321",
-        },
-      }),
-      "utf8",
-    );
-
-    const state = await readCanonicalBoardState("parse-items-json", historyDir);
-
-    assert.equal(state.source, "svg");
-    assert.deepEqual(state.paintOrder, ["rect-1", "text-1"]);
-    assert.equal(state.itemsById.get("rect-1")?.tool, "rectangle");
-    assert.deepEqual(state.itemsById.get("text-1")?.payload, { kind: "text" });
-    await assert.doesNotReject(() =>
-      fs.access(svgPath("parse-items-json", historyDir)),
-    );
-    await assert.doesNotReject(() =>
-      fs.access(jsonPath("parse-items-json", historyDir)),
-    );
-  });
-});
-
-test("readCanonicalBoardState keeps legacy json when migration cannot serialize items", async () => {
-  const historyDir = await fs.mkdtemp(
-    path.join(os.tmpdir(), "wbo-svg-store-parse-items-invalid-json-"),
-  );
-
-  await withEnv({ WBO_HISTORY_DIR: historyDir }, async () => {
-    const invalidJsonPath = jsonPath("parse-items-invalid-json", historyDir);
-    await fs.writeFile(
-      invalidJsonPath,
-      JSON.stringify({
-        "unknown-1": {
-          id: "unknown-1",
-          tool: "Unknown",
-          x: 1,
-          y: 2,
-        },
-      }),
-      "utf8",
-    );
-
-    await assert.rejects(
-      () => readCanonicalBoardState("parse-items-invalid-json", historyDir),
-      /produced no SVG items/,
-    );
-    await assert.doesNotReject(() => fs.access(invalidJsonPath));
-    await assert.rejects(() =>
-      fs.access(svgPath("parse-items-invalid-json", historyDir)),
-    );
-  });
-});
-
-test("readCanonicalBoardState ignores childless legacy pencils during migration", async () => {
-  const historyDir = await fs.mkdtemp(
-    path.join(os.tmpdir(), "wbo-svg-store-childless-pencil-json-"),
-  );
-
-  await withEnv({ WBO_HISTORY_DIR: historyDir }, async () => {
-    await fs.writeFile(
-      jsonPath("childless-pencil-json", historyDir),
-      JSON.stringify({
-        "pencil-1": {
-          id: "pencil-1",
-          tool: "Pencil",
-          color: "#123456",
-          size: 6,
-        },
-      }),
-      "utf8",
-    );
-
-    const state = await readCanonicalBoardState(
-      "childless-pencil-json",
-      historyDir,
-    );
-
-    assert.equal(state.source, "svg");
-    assert.deepEqual(state.paintOrder, []);
-    assert.equal(state.itemsById.size, 0);
-    await assert.doesNotReject(() =>
-      fs.access(svgPath("childless-pencil-json", historyDir)),
-    );
-    await assert.doesNotReject(() =>
-      fs.access(jsonPath("childless-pencil-json", historyDir)),
-    );
-  });
-});
-
 test("served svg baselines keep raw pencil paths for client-side smoothing", async () => {
   const points = [
     { x: 1, y: 2 },
@@ -1065,35 +766,30 @@ test("served svg baselines keep raw pencil paths for client-side smoothing", asy
     { x: 18, y: 9 },
     { x: 25, y: 30 },
   ];
-  const legacyPoints = points.map((point) => ({
-    x: point.x * 10,
-    y: point.y * 10,
-  }));
   const historyDir = await fs.mkdtemp(
-    path.join(os.tmpdir(), "wbo-svg-store-served-pencil-json-"),
+    path.join(os.tmpdir(), "wbo-svg-store-served-pencil-"),
   );
-
   await withEnv({ WBO_HISTORY_DIR: historyDir }, async () => {
-    await fs.writeFile(
-      legacyJsonBoardSource.boardJsonPath("served-pencil-json", historyDir),
-      JSON.stringify({
+    await writeBoardState(
+      "served-pencil",
+      {
         "line-1": {
           id: "line-1",
-          tool: "Pencil",
-          type: "line",
+          tool: "pencil",
           color: "#123456",
           size: 4,
           _children: points,
         },
-      }),
-      "utf8",
+      },
+      { readonly: false },
+      0,
+      historyDir,
     );
-
-    const svg = await readServedBaseline("served-pencil-json", historyDir);
+    const svg = await readServedBaseline("served-pencil", historyDir);
     assert.match(
       svg,
       new RegExp(
-        `d="${escapeRegExp(storedSvgItemCodec.renderPencilPath(legacyPoints))}"`,
+        `d="${escapeRegExp(storedSvgItemCodec.renderPencilPath(points))}"`,
       ),
     );
   });
@@ -1302,45 +998,3 @@ for (const operation of ["sequence", "open", "write"]) {
     assert.deepEqual(await fs.readdir(historyDir), [path.basename(file)]);
   });
 }
-
-test("writeBoardState preserves an empty svg over legacy json", async () => {
-  const historyDir = await fs.mkdtemp(
-    path.join(os.tmpdir(), "wbo-svg-store-empty-delete-"),
-  );
-
-  await withEnv({ WBO_HISTORY_DIR: historyDir }, async () => {
-    await fs.writeFile(
-      svgPath("empty-board", historyDir),
-      '<svg id="canvas" data-wbo-format="whitebophir-svg-v2" data-wbo-seq="1" data-wbo-readonly="false"><g id="drawingArea"></g></svg>',
-      "utf8",
-    );
-    await fs.writeFile(
-      jsonPath("empty-board", historyDir),
-      JSON.stringify({
-        "rect-1": {
-          id: "rect-1",
-          tool: "rectangle",
-          x: 0,
-          y: 0,
-          x2: 1,
-          y2: 1,
-          color: "#000000",
-          size: 1,
-        },
-      }),
-      "utf8",
-    );
-
-    await writeBoardState(
-      "empty-board",
-      {},
-      { readonly: false },
-      0,
-      historyDir,
-    );
-
-    const state = await readCanonicalBoardState("empty-board", historyDir);
-    assert.equal(state.source, "svg");
-    assert.equal(state.itemsById.size, 0);
-  });
-});

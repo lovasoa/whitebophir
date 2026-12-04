@@ -174,9 +174,7 @@ function readBoardDocumentForPage(ctx, pageRequest) {
             {
               "wbo.board.load_source": state.source,
               "file.size": state.byteLength,
-              ...(state.metadata.seq === undefined
-                ? {}
-                : { "wbo.board.seq": state.metadata.seq }),
+              "wbo.board.seq": state.metadata.seq,
             },
           ),
         );
@@ -194,7 +192,7 @@ function readBoardDocumentForPage(ctx, pageRequest) {
  */
 function serveBoardDocumentCacheHit(ctx, pageRequest, document) {
   const etag = boardPageETag(
-    document.metadata.seq || 0,
+    document.metadata.seq,
     ctx.runtime.boardTemplate.cacheRevision,
   );
   if (!matchesIfNoneMatch(ctx.request.headers["if-none-match"], etag)) {
@@ -207,7 +205,7 @@ function serveBoardDocumentCacheHit(ctx, pageRequest, document) {
   respondWithBoardPageNotModified(
     ctx,
     pageRequest.boardName,
-    document.metadata.seq || 0,
+    document.metadata.seq,
     boardState,
     etag,
   );
@@ -281,14 +279,14 @@ async function renderBoardDocument(ctx, pageRequest, document) {
   // abilities such as report-to-ban.
   const renderOptions = {
     etag: boardPageETag(
-      document.metadata.seq || 0,
+      document.metadata.seq,
       ctx.runtime.boardTemplate.cacheRevision,
     ),
     boardState,
     varyCookie: boardHtmlVariesByCookie(boardState),
   };
 
-  if (document.source === "svg" || document.source === "svg_backup") {
+  if (document.inlineBoardSvg === null) {
     await streamStoredSvgBoardDocument(
       ctx,
       pageRequest,
@@ -304,7 +302,7 @@ async function renderBoardDocument(ctx, pageRequest, document) {
     boardState.canClear,
     {
       ...renderOptions,
-      inlineBoardSvg: document.inlineBoardSvg || "",
+      inlineBoardSvg: document.inlineBoardSvg,
     },
   );
   if (encoding !== undefined) {
@@ -331,9 +329,7 @@ async function streamStoredSvgBoardDocument(
   const svgStream = await openBoardBaselineStream(ctx, pageRequest.boardName, {
     "wbo.board.load_source": document.source,
     "file.size": document.byteLength,
-    ...(document.metadata.seq === undefined
-      ? {}
-      : { "wbo.board.seq": document.metadata.seq }),
+    "wbo.board.seq": document.metadata.seq,
   });
   const { encoding } = ctx.runtime.boardTemplate.serveStream(
     ctx.request,

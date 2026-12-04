@@ -1,42 +1,24 @@
-/**
- * DOM-free tool contracts: the single source of truth for protocol/storage
- * metadata that server hot paths (validation, persistence, canonical items)
- * import. Built from the manifest plus per-tool storage contracts that depend
- * only on other DOM-free helpers, so a browser/DOM import inside a tool module
- * can never reach server startup, validation, or persistence.
- */
-
 import { getLocalGeometryBounds } from "../js/message_common.js";
-import { TOOL_BY_ID, TOOL_CODE_BY_ID, TOOL_MANIFEST } from "./manifest.js";
+import { TOOL_BY_ID } from "./manifest.js";
 import {
   renderPencilPath,
   scanPathSummary,
   serializeStoredPencilPath,
 } from "./pencil/pencil_path.js";
-import {
-  normalizeRectBounds,
-  serializeStoredShapeTag,
-  summarizeStoredShape,
-} from "./shape_contract.js";
+import { serializeStoredShapeTag } from "./shape_contract.js";
+import { ellipseCenter, ellipseRadius } from "./shape_geometry.js";
 
-/** @typedef {import("./shape_contract.js").ToolContract} ToolContract */
+/** @import { StoredToolCodec } from "./shape_contract.js" */
 
-/**
- * Keep protocol metadata in the manifest while storage methods remain shared
- * by the server and tool runtime.
- * @template {keyof typeof TOOL_CODE_BY_ID} T
- * @param {T} toolId
- * @param {Pick<ToolContract, "summarizeStoredSvgItem" | "serializeStoredSvgItem"> & Partial<Pick<ToolContract, "parseStoredSvgItem">>} methods
- */
-function defineStoredToolContract(toolId, methods) {
-  const metadata =
-    /** @type {import("./manifest.js").ToolManifestEntry & {storedTagName: string}} */ (
-      TOOL_BY_ID[toolId]
-    );
-  return { ...metadata, toolCode: TOOL_CODE_BY_ID[toolId], ...methods };
+/** @param {string} tool */
+function storedTagForTool(tool) {
+  const tagName = TOOL_BY_ID[tool]?.storedTagName;
+  if (!tagName) throw new Error(`Missing SVG tag for ${tool}`);
+  return tagName;
 }
 
-const pencilContract = defineStoredToolContract("pencil", {
+/** @type {StoredToolCodec} */
+const pencilCodec = {
   summarizeStoredSvgItem(entry, paintOrder, helpers) {
     const size = helpers.parseNumber(
       helpers.readStoredSvgAttribute(entry, "stroke-width"),
@@ -64,183 +46,82 @@ const pencilContract = defineStoredToolContract("pencil", {
     const pathData = renderPencilPath(points);
     return serializeStoredPencilPath(item, pathData, helpers);
   },
-});
+};
 
-const rectangleContract = defineStoredToolContract("rectangle", {
-  summarizeStoredSvgItem(entry, paintOrder, helpers) {
-    const x = helpers.parseNumber(helpers.readStoredSvgAttribute(entry, "x"));
-    const y = helpers.parseNumber(helpers.readStoredSvgAttribute(entry, "y"));
-    const width = helpers.parseNumber(
-      helpers.readStoredSvgAttribute(entry, "width"),
-    );
-    const height = helpers.parseNumber(
-      helpers.readStoredSvgAttribute(entry, "height"),
-    );
-    const size = helpers.parseNumber(
-      helpers.readStoredSvgAttribute(entry, "stroke-width"),
-    );
-    if (
-      x === undefined ||
-      y === undefined ||
-      width === undefined ||
-      height === undefined ||
-      size === undefined
-    ) {
-      return null;
-    }
-    return summarizeStoredShape(
-      {
+/** @typedef {(x: number, y: number, x2: number, y2: number) => string} ShapeAttributes */
+/** @typedef {(a: number, b: number, c: number, d: number) => {x: number, y: number, x2: number, y2: number}} ShapeEndpoints */
+
+/**
+ * Shapes differ in SVG coordinates, but share styling and the stored summary format.
+ * @param {"rectangle" | "ellipse" | "straight-line"} tool
+ * @param {[string, string, string, string]} names
+ * @param {ShapeEndpoints} decodeEndpoints
+ * @param {ShapeAttributes} renderAttributes
+ * @returns {[string, StoredToolCodec]}
+ */
+function shapeCodecEntry(
+  tool,
+  [first, second, third, fourth],
+  decodeEndpoints,
+  renderAttributes,
+) {
+  const tagName = storedTagForTool(tool);
+  /** @type {StoredToolCodec} */
+  const codec = {
+    summarizeStoredSvgItem(entry, paintOrder, helpers) {
+      const { parseNumber, readStoredSvgAttribute: read } = helpers;
+      const a = parseNumber(read(entry, first));
+      const b = parseNumber(read(entry, second));
+      const c = parseNumber(read(entry, third));
+      const d = parseNumber(read(entry, fourth));
+      const size = parseNumber(read(entry, "stroke-width"));
+      if (
+        a === undefined ||
+        b === undefined ||
+        c === undefined ||
+        d === undefined ||
+        size === undefined
+      )
+        return null;
+
+      const data = decodeEndpoints(a, b, c, d);
+      const { x, y, x2, y2 } = data;
+      return {
         id: helpers.id,
-        tool: "rectangle",
+        tool,
         paintOrder,
-        data: {
-          x,
-          y,
-          x2: x + width,
-          y2: y + height,
-          color: helpers.readStoredSvgAttribute(entry, "stroke") || "#000000",
-          size,
-        },
-        localBounds: {
-          minX: x,
-          minY: y,
-          maxX: x + width,
-          maxY: y + height,
-        },
-      },
-      helpers.opacity,
-      helpers.transform,
-      helpers.decorateStoredItemData,
-    );
-  },
-  serializeStoredSvgItem(item, helpers) {
-    const bounds = normalizeRectBounds(
-      helpers.numberOrZero(item.x),
-      helpers.numberOrZero(item.y),
-      helpers.numberOrZero(item.x2),
-      helpers.numberOrZero(item.y2),
-    );
-    return serializeStoredShapeTag(
-      "rect",
-      ` x="${bounds.x}" y="${bounds.y}" width="${bounds.width}" height="${bounds.height}"`,
-      item,
-      helpers,
-    );
-  },
-});
+        data: helpers.decorateStoredItemData(
+          { ...data, color: read(entry, "stroke") || "#000000", size },
+          helpers.opacity,
+          helpers.transform,
+        ),
+        // Box coordinates already name the two corners. Line endpoints retain direction.
+        localBounds:
+          tool === "straight-line"
+            ? {
+                minX: Math.min(x, x2),
+                minY: Math.min(y, y2),
+                maxX: Math.max(x, x2),
+                maxY: Math.max(y, y2),
+              }
+            : { minX: x, minY: y, maxX: x2, maxY: y2 },
+      };
+    },
+    serializeStoredSvgItem(item, helpers) {
+      const { numberOrZero: n } = helpers;
+      return serializeStoredShapeTag(
+        tagName,
+        renderAttributes(n(item.x), n(item.y), n(item.x2), n(item.y2)),
+        item,
+        helpers,
+      );
+    },
+  };
+  return [tool, codec];
+}
 
-const ellipseContract = defineStoredToolContract("ellipse", {
-  summarizeStoredSvgItem(entry, paintOrder, helpers) {
-    const cx = helpers.parseNumber(helpers.readStoredSvgAttribute(entry, "cx"));
-    const cy = helpers.parseNumber(helpers.readStoredSvgAttribute(entry, "cy"));
-    const rx = helpers.parseNumber(helpers.readStoredSvgAttribute(entry, "rx"));
-    const ry = helpers.parseNumber(helpers.readStoredSvgAttribute(entry, "ry"));
-    const size = helpers.parseNumber(
-      helpers.readStoredSvgAttribute(entry, "stroke-width"),
-    );
-    if (
-      cx === undefined ||
-      cy === undefined ||
-      rx === undefined ||
-      ry === undefined ||
-      size === undefined
-    ) {
-      return null;
-    }
-    return summarizeStoredShape(
-      {
-        id: helpers.id,
-        tool: "ellipse",
-        paintOrder,
-        data: {
-          x: cx - rx,
-          y: cy - ry,
-          x2: cx + rx,
-          y2: cy + ry,
-          color: helpers.readStoredSvgAttribute(entry, "stroke") || "#000000",
-          size,
-        },
-        localBounds: {
-          minX: cx - rx,
-          minY: cy - ry,
-          maxX: cx + rx,
-          maxY: cy + ry,
-        },
-      },
-      helpers.opacity,
-      helpers.transform,
-      helpers.decorateStoredItemData,
-    );
-  },
-  serializeStoredSvgItem(item, helpers) {
-    const x = helpers.numberOrZero(item.x);
-    const y = helpers.numberOrZero(item.y);
-    const x2 = helpers.numberOrZero(item.x2);
-    const y2 = helpers.numberOrZero(item.y2);
-    return serializeStoredShapeTag(
-      "ellipse",
-      ` cx="${Math.round((x + x2) / 2)}" cy="${Math.round((y + y2) / 2)}" rx="${Math.abs(x2 - x) / 2}" ry="${Math.abs(y2 - y) / 2}"`,
-      item,
-      helpers,
-    );
-  },
-});
-
-const straightLineContract = defineStoredToolContract("straight-line", {
-  summarizeStoredSvgItem(entry, paintOrder, helpers) {
-    const x1 = helpers.parseNumber(helpers.readStoredSvgAttribute(entry, "x1"));
-    const y1 = helpers.parseNumber(helpers.readStoredSvgAttribute(entry, "y1"));
-    const x2 = helpers.parseNumber(helpers.readStoredSvgAttribute(entry, "x2"));
-    const y2 = helpers.parseNumber(helpers.readStoredSvgAttribute(entry, "y2"));
-    const size = helpers.parseNumber(
-      helpers.readStoredSvgAttribute(entry, "stroke-width"),
-    );
-    if (
-      x1 === undefined ||
-      y1 === undefined ||
-      x2 === undefined ||
-      y2 === undefined ||
-      size === undefined
-    ) {
-      return null;
-    }
-    return summarizeStoredShape(
-      {
-        id: helpers.id,
-        tool: "straight-line",
-        paintOrder,
-        data: {
-          x: x1,
-          y: y1,
-          x2,
-          y2,
-          color: helpers.readStoredSvgAttribute(entry, "stroke") || "#000000",
-          size,
-        },
-        localBounds: {
-          minX: Math.min(x1, x2),
-          minY: Math.min(y1, y2),
-          maxX: Math.max(x1, x2),
-          maxY: Math.max(y1, y2),
-        },
-      },
-      helpers.opacity,
-      helpers.transform,
-      helpers.decorateStoredItemData,
-    );
-  },
-  serializeStoredSvgItem(item, helpers) {
-    return serializeStoredShapeTag(
-      "line",
-      ` x1="${helpers.numberOrZero(item.x)}" y1="${helpers.numberOrZero(item.y)}"` +
-        ` x2="${helpers.numberOrZero(item.x2)}" y2="${helpers.numberOrZero(item.y2)}"`,
-      item,
-      helpers,
-    );
-  },
-});
-
-const textContract = defineStoredToolContract("text", {
+/** @type {StoredToolCodec} */
+const textCodec = {
   summarizeStoredSvgItem(entry, paintOrder, helpers) {
     const x = helpers.parseNumber(helpers.readStoredSvgAttribute(entry, "x"));
     const y = helpers.parseNumber(helpers.readStoredSvgAttribute(entry, "y"));
@@ -296,50 +177,46 @@ const textContract = defineStoredToolContract("text", {
       `${helpers.escapeHtml(textValue)}</text>`
     );
   },
-});
+};
 
 /**
- * Storage contracts keyed by tool id. The single source for the contract
- * methods consumed by persistence/render; tool runtime modules re-export their
- * entry from here so there is exactly one definition per tool.
- * @type {Readonly<Record<string, ToolContract>>}
+ * DOM-free codecs for SVG persistence. Protocol metadata stays in the manifest.
+ * @type {ReadonlyMap<string, StoredToolCodec>}
  */
-export const STORAGE_CONTRACT_BY_ID = Object.freeze({
-  pencil: pencilContract,
-  rectangle: rectangleContract,
-  ellipse: ellipseContract,
-  "straight-line": straightLineContract,
-  text: textContract,
-});
-
-export const PencilContract = pencilContract;
-export const RectangleContract = rectangleContract;
-export const EllipseContract = ellipseContract;
-export const StraightLineContract = straightLineContract;
-export const TextContract = textContract;
-
-/**
- * Server-safe tool contracts: manifest metadata merged with the storage
- * contract methods, one entry per tool, ordered by manifest order.
- * @type {ReadonlyArray<Readonly<import("./manifest.js").ToolManifestEntry & Partial<ToolContract>>>}
- */
-export const TOOL_CONTRACTS = Object.freeze(
-  TOOL_MANIFEST.map((entry) =>
-    Object.freeze({
-      ...entry,
-      ...(STORAGE_CONTRACT_BY_ID[entry.toolId] || {}),
+export const STORAGE_CODEC_BY_ID = new Map([
+  ["pencil", pencilCodec],
+  shapeCodecEntry(
+    "rectangle",
+    ["x", "y", "width", "height"],
+    (x, y, width, height) => ({ x, y, x2: x + width, y2: y + height }),
+    (x, y, x2, y2) =>
+      ` x="${Math.min(x, x2)}" y="${Math.min(y, y2)}" width="${Math.abs(x2 - x)}" height="${Math.abs(y2 - y)}"`,
+  ),
+  shapeCodecEntry(
+    "ellipse",
+    ["cx", "cy", "rx", "ry"],
+    (cx, cy, rx, ry) => ({
+      x: cx - rx,
+      y: cy - ry,
+      x2: cx + rx,
+      y2: cy + ry,
     }),
+    (x, y, x2, y2) =>
+      ` cx="${ellipseCenter(x, x2)}" cy="${ellipseCenter(y, y2)}" rx="${ellipseRadius(x, x2)}" ry="${ellipseRadius(y, y2)}"`,
   ),
-);
-
-export const TOOL_CONTRACT_BY_ID = Object.freeze(
-  Object.fromEntries(TOOL_CONTRACTS.map((tool) => [tool.toolId, tool])),
-);
-
-export const TOOL_CONTRACT_BY_STORED_TAG_NAME = Object.freeze(
-  Object.fromEntries(
-    TOOL_CONTRACTS.filter((tool) => typeof tool.storedTagName === "string").map(
-      (tool) => [tool.storedTagName, tool],
-    ),
+  shapeCodecEntry(
+    "straight-line",
+    ["x1", "y1", "x2", "y2"],
+    (x, y, x2, y2) => ({ x, y, x2, y2 }),
+    (x, y, x2, y2) => ` x1="${x}" y1="${y}" x2="${x2}" y2="${y2}"`,
   ),
+  ["text", textCodec],
+]);
+
+/** @type {ReadonlyMap<string, StoredToolCodec>} */
+export const STORAGE_CODEC_BY_TAG = new Map(
+  Array.from(STORAGE_CODEC_BY_ID, ([id, codec]) => [
+    storedTagForTool(id),
+    codec,
+  ]),
 );
