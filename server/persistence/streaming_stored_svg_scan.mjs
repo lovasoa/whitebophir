@@ -1,4 +1,4 @@
-import { TOOL_CONTRACT_BY_STORED_TAG_NAME as TOOL_BY_STORED_TAG_NAME } from "../../client-data/tools/contracts.js";
+import { STORAGE_CODEC_BY_TAG } from "../../client-data/tools/contracts.js";
 import {
   readRawAttribute,
   readRawAttributeFromRange,
@@ -81,10 +81,7 @@ function tryExtractItemOrSuffix(buffer, materializeEntryDetails) {
   const openTagEnd = buffer.indexOf(">", offset + 1);
   if (openTagEnd === -1) return null;
   const tagName = readStartTagName(buffer, offset, openTagEnd);
-  if (
-    !tagName ||
-    !Object.prototype.hasOwnProperty.call(TOOL_BY_STORED_TAG_NAME, tagName)
-  ) {
+  if (!tagName || !STORAGE_CODEC_BY_TAG.has(tagName)) {
     throw new Error(`Unexpected direct child <${tagName}> inside drawingArea`);
   }
   const closeToken = `</${tagName}>`;

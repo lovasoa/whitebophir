@@ -1,6 +1,6 @@
 import {
-  TOOL_CONTRACT_BY_ID as TOOL_BY_ID,
-  TOOL_CONTRACT_BY_STORED_TAG_NAME as TOOL_BY_STORED_TAG_NAME,
+  STORAGE_CODEC_BY_ID,
+  STORAGE_CODEC_BY_TAG,
 } from "../../client-data/tools/contracts.js";
 import {
   renderPencilPath,
@@ -8,8 +8,6 @@ import {
 } from "../../client-data/tools/pencil/pencil_path.js";
 import { readRawAttribute } from "./svg_envelope.mjs";
 import { decodedTextLength, escapeHtml, unescapeHtml } from "./xml_escape.mjs";
-
-/** @typedef {import("../../client-data/tools/shape_contract.js").ToolContract} StoredSvgContract */
 
 /**
  * @param {unknown} value
@@ -128,9 +126,9 @@ function decorateStoredItemData(data, opacity, transform) {
 function parseStoredSvgItem(entry) {
   const summary = summarizeStoredSvgItem(entry);
   if (!summary) return null;
-  const contract = TOOL_BY_ID[summary.tool];
-  if (contract && typeof contract.parseStoredSvgItem === "function") {
-    return contract.parseStoredSvgItem(summary, entry, {
+  const codec = STORAGE_CODEC_BY_TAG.get(entry.tagName);
+  if (codec?.parseStoredSvgItem) {
+    return codec.parseStoredSvgItem(summary, entry, {
       readStoredSvgAttribute,
       unescapeHtml,
     });
@@ -151,9 +149,9 @@ function summarizeStoredSvgItem(entry, paintOrder) {
   if (!entry || typeof entry.tagName !== "string") return null;
   const { id, opacity, transform } = readStoredSvgBase(entry);
   if (!id) return null;
-  const contract = TOOL_BY_STORED_TAG_NAME[entry.tagName];
-  if (contract) {
-    return contract.summarizeStoredSvgItem(entry, paintOrder, {
+  const codec = STORAGE_CODEC_BY_TAG.get(entry.tagName);
+  if (codec) {
+    return codec.summarizeStoredSvgItem(entry, paintOrder, {
       id,
       opacity,
       transform,
@@ -174,15 +172,8 @@ function serializeStoredSvgItem(item) {
   if (!item || typeof item !== "object" || typeof item.tool !== "string") {
     return "";
   }
-  const contract = TOOL_BY_ID[item.tool];
-  if (contract && typeof contract.serializeStoredSvgItem === "function") {
-    return contract.serializeStoredSvgItem(item, {
-      escapeHtml,
-      numberOrZero,
-      renderTransformAttribute,
-    });
-  }
-  return "";
+  const codec = STORAGE_CODEC_BY_ID.get(item.tool);
+  return codec?.serializeStoredSvgItem(item, storedSvgSerializeHelpers) ?? "";
 }
 
 export {

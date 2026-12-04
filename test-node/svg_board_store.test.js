@@ -860,6 +860,16 @@ test("readBoardDocumentState falls back to legacy json metadata and generated in
     assert.ok(state.inlineBoardSvg);
     assert.match(state.inlineBoardSvg, /data-wbo-readonly="true"/);
     assert.match(state.inlineBoardSvg, /id="rect-1"/);
+    assert.equal(
+      await readServedBaseline(boardName, historyDir),
+      state.inlineBoardSvg,
+    );
+    const stream = await svgBoardStore.streamServedBaseline(boardName, {
+      historyDir,
+    });
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    assert.equal(chunks.join(""), state.inlineBoardSvg);
   });
 });
 

@@ -2,146 +2,81 @@ import { beginDrawingPerformance } from "../js/drawing_performance.js";
 import { logFrontendEvent } from "../js/frontend_logging.js";
 import { clampCoord, LIMITS } from "../js/message_common.js";
 import { MutationType } from "../js/mutation_type.js";
-import { TOOL_CODE_BY_ID } from "./tool-order.js";
+import { TOOL_BY_ID, TOOL_CODE_BY_ID } from "./manifest.js";
 
-/** @import { ToolBootContext, ToolRuntimeModules } from "../../types/app-runtime" */
-/** @typedef {typeof import("./tool-order.js").TOOL_CODE_BY_ID} ShapeToolCodeMap */
-/** @typedef {ShapeToolCodeMap["rectangle"] | ShapeToolCodeMap["ellipse"] | ShapeToolCodeMap["straight-line"]} ShapeToolCode */
-/** @typedef {{config: {definition: {id: ShapeToolCode}}, preferences: ToolRuntimeModules["preferences"]}} ShapeCreateMessageState */
-/** @typedef {{config: {definition: {id: ShapeToolCode}}, currentShape: {id: string, x: number, y: number} | null}} ShapeUpdateMessageState */
+/** @import { ToolBootContext } from "../../types/app-runtime" */
+/** @typedef {"rectangle" | "ellipse" | "straight-line"} ShapeToolId */
+/** @typedef {(typeof TOOL_CODE_BY_ID)[ShapeToolId]} ShapeToolCode */
 /** @typedef {MouseEvent | TouchEvent | undefined} ShapePointerEvent */
-/** @typedef {{name: string, icon: string, active: boolean, switch?: (state: ShapeToolState) => void}} ShapeToolSecondary */
-/** @typedef {{tool?: ShapeToolCode, type?: number, id: string, x?: number, y?: number, x2: number, y2: number, color?: string, size?: number, opacity?: number}} ShapeRuntimeMessage */
-/** @typedef {Extract<ShapeToolMessage, {type: typeof MutationType.CREATE}> & {x: number, y: number, x2: number, y2: number}} ShapeCurrentMessage */
-/** @typedef {ReturnType<typeof createShapeToolStateCore> & {config: ShapeToolConfig}} ShapeToolState */
-
-/**
- * @template {ShapeToolCode} TTool
- * @typedef {Omit<ReturnType<typeof makeSeedShapeCreateMessage>, "tool" | "opacity"> & {tool: TTool, opacity?: number}} ShapeCreateMessage
- */
-
-/**
- * @template {ShapeToolCode} TTool
- * @typedef {Omit<NonNullable<ReturnType<typeof makeBoxShapeUpdateMessage>>, "tool"> & {tool: TTool}} ShapeBoxUpdateMessage
- */
-
-/**
- * @template {ShapeToolCode} TTool
- * @typedef {Omit<NonNullable<ReturnType<typeof makeLineShapeUpdateMessage>>, "tool"> & {tool: TTool}} ShapeLineUpdateMessage
- */
-
-/**
- * @typedef {ShapeCreateMessage<ShapeToolCodeMap["rectangle"]> | ShapeBoxUpdateMessage<ShapeToolCodeMap["rectangle"]> | ShapeCreateMessage<ShapeToolCodeMap["ellipse"]> | ShapeBoxUpdateMessage<ShapeToolCodeMap["ellipse"]> | ShapeCreateMessage<ShapeToolCodeMap["straight-line"]> | ShapeLineUpdateMessage<ShapeToolCodeMap["straight-line"]>} ShapeToolMessage
- */
+/** @typedef {{x: number, y: number}} Point */
+/** @typedef {{id: string, x2: number, y2: number}} ShapeEnd */
+/** @typedef {ShapeEnd & Point & {tool: ShapeToolCode, type: typeof MutationType.CREATE, color: string, size: number, opacity?: number}} ShapeCreateMessage */
+/** @typedef {ShapeEnd & {type: typeof MutationType.UPDATE} & ({tool: typeof TOOL_CODE_BY_ID["straight-line"]} | (Point & {tool: Exclude<ShapeToolCode, typeof TOOL_CODE_BY_ID["straight-line"]>}))} ShapeUpdateMessage */
+/** @typedef {ShapeCreateMessage | ShapeUpdateMessage} ShapeToolMessage */
+/** @typedef {ShapeEnd & Partial<Point> & {color?: string, size?: number, opacity?: number}} ShapeRuntimeMessage */
+/** @typedef {ReturnType<ReturnType<typeof createShapeToolBoot>>} ShapeToolState */
 
 /**
  * @typedef {{
- *   definition: Pick<import("./manifest.js").ToolManifestEntry, "toolId" | "storedTagName"> & {id: ShapeToolCode},
- *   secondary?: ShapeToolSecondary,
+ *   toolId: ShapeToolId,
+ *   secondary: {
+ *     name: string,
+ *     icon: string,
+ *     constrain: (state: ShapeToolState, start: Point, x: number, y: number) => void,
+ *     duringDrag?: boolean,
+ *   },
  *   uidPrefix: string,
- *   constrainEndPosition?: (state: ShapeToolState, x: number, y: number, evt: ShapePointerEvent) => void,
- *   makeUpdateMessage: (state: ShapeToolState, x: number, y: number, evt: ShapePointerEvent) => ShapeToolMessage | null,
  *   applyShapeGeometry: (shape: SVGElement, data: ShapeRuntimeMessage) => void,
  * }} ShapeToolConfig
  */
 
-/** @param {ToolBootContext} ctx */
-function createShapeToolStateCore(ctx) {
-  const maxBoardSize = Number(ctx.runtime.config.serverConfig.MAX_BOARD_SIZE);
-  return {
-    board: ctx.runtime.board,
-    coordinates: ctx.runtime.coordinates,
-    preferences: ctx.runtime.preferences,
-    writes: ctx.runtime.writes,
-    maxBoardSize: Number.isFinite(maxBoardSize)
-      ? maxBoardSize
-      : LIMITS.DEFAULT_MAX_BOARD_SIZE,
-    ids: ctx.runtime.ids,
-    interaction: ctx.runtime.interaction,
-    measurement: /** @type {ReturnType<typeof beginDrawingPerformance>} */ (
-      null
-    ),
-    renderedX: 0,
-    renderedY: 0,
-    endX: 0,
-    endY: 0,
-    currentShape: /** @type {ShapeCurrentMessage | null} */ (null),
-    lastTime: performance.now(),
-    secondary: /** @type {ShapeToolSecondary | null} */ (null),
-    lastPos: { x: 0, y: 0 },
-  };
-}
-
-/**
- * @param {ShapeToolConfig} config
- * @returns {(ctx: ToolBootContext) => ShapeToolState}
- */
+/** @param {ShapeToolConfig} config */
 export function createShapeToolBoot(config) {
-  return (ctx) => {
-    const state = /** @type {ShapeToolState} */ ({
-      ...createShapeToolStateCore(ctx),
+  const { toolId, secondary } = config;
+  const tagName = TOOL_BY_ID[toolId].storedTagName;
+  if (!tagName) throw new Error(`Missing SVG tag for ${toolId}`);
+  return (/** @type {ToolBootContext} */ ctx) => {
+    const { board, coordinates, preferences, writes, ids, interaction } =
+      ctx.runtime;
+    const maxBoardSize = Number(ctx.runtime.config.serverConfig.MAX_BOARD_SIZE);
+    const state = {
       config,
-    });
-    if (config.secondary) {
-      const secondary = config.secondary;
-      state.secondary = { ...secondary };
-      const switchSecondary = secondary.switch;
-      if (switchSecondary)
-        state.secondary.switch = () => switchSecondary(state);
+      tagName,
+      tool: TOOL_CODE_BY_ID[toolId],
+      board,
+      coordinates,
+      preferences,
+      writes,
+      ids,
+      interaction,
+      maxBoardSize: Number.isFinite(maxBoardSize)
+        ? maxBoardSize
+        : LIMITS.DEFAULT_MAX_BOARD_SIZE,
+      measurement: /** @type {ReturnType<typeof beginDrawingPerformance>} */ (
+        null
+      ),
+      renderedX: 0,
+      renderedY: 0,
+      endX: 0,
+      endY: 0,
+      currentShape: /** @type {ShapeCreateMessage | null} */ (null),
+      lastTime: performance.now(),
+      secondary: {
+        name: secondary.name,
+        icon: `tools/${toolId}/${secondary.icon}`,
+        active: false,
+        switch: /** @type {(() => void) | undefined} */ (undefined),
+      },
+      lastPos: { x: 0, y: 0 },
+    };
+    if (secondary.duringDrag) {
+      state.secondary.switch = () => {
+        if (state.currentShape)
+          moveShapeTool(state, state.lastPos.x, state.lastPos.y, undefined);
+      };
     }
     return state;
   };
-}
-
-/**
- * @param {ShapeCreateMessageState} state
- * @param {string} id
- * @param {number} x
- * @param {number} y
- */
-function makeSeedShapeCreateMessage(state, id, x, y) {
-  return {
-    tool: state.config.definition.id,
-    type: MutationType.CREATE,
-    id,
-    color: state.preferences.getColor(),
-    size: state.preferences.getSize(),
-    opacity: state.preferences.getOpacity(),
-    x,
-    y,
-    x2: x,
-    y2: y,
-  };
-}
-
-/** @param {ShapeUpdateMessageState} state @param {number} x @param {number} y */
-export function makeBoxShapeUpdateMessage(state, x, y) {
-  const start = state.currentShape;
-  return start
-    ? {
-        tool: state.config.definition.id,
-        type: MutationType.UPDATE,
-        id: start.id,
-        x: start.x,
-        y: start.y,
-        x2: x,
-        y2: y,
-      }
-    : null;
-}
-
-/** @param {ShapeUpdateMessageState} state @param {number} x @param {number} y */
-export function makeLineShapeUpdateMessage(state, x, y) {
-  const start = state.currentShape;
-  return start
-    ? {
-        tool: TOOL_CODE_BY_ID["straight-line"],
-        type: MutationType.UPDATE,
-        id: start.id,
-        x2: x,
-        y2: y,
-      }
-    : null;
 }
 
 /**
@@ -176,14 +111,10 @@ export function constrainEqualSpanToBoard(state, start, x, y) {
 function createShape(state, data) {
   const { board, config } = state;
   const existingShape = board.svg.getElementById(data.id);
-  const tagName = config.definition.storedTagName;
-  if (!tagName)
-    throw new Error(`Missing SVG tag for ${config.definition.toolId}`);
-  const shape = /** @type {SVGElement} */ (
-    existingShape?.tagName.toLowerCase() === config.definition.storedTagName
-      ? existingShape
-      : board.createSVGElement(tagName)
-  );
+  const shape =
+    existingShape?.tagName.toLowerCase() === state.tagName
+      ? /** @type {SVGElement} */ (existingShape)
+      : board.createSVGElement(state.tagName);
   shape.id = data.id;
   config.applyShapeGeometry(shape, data);
   shape.setAttribute("stroke", data.color || "black");
@@ -212,17 +143,16 @@ export function drawShapeTool(state, data, isLocal = false) {
   }
   if (data.type === MutationType.UPDATE) {
     const existingShape = board.svg.getElementById(data.id);
-    const shape = /** @type {SVGElement} */ (
-      existingShape?.tagName.toLowerCase() === config.definition.storedTagName
-        ? existingShape
+    const shape =
+      existingShape?.tagName.toLowerCase() === state.tagName
+        ? /** @type {SVGElement} */ (existingShape)
         : createShape(state, {
             id: data.id,
             x: data.x2,
             y: data.y2,
             x2: data.x2,
             y2: data.y2,
-          })
-    );
+          });
     config.applyShapeGeometry(shape, data);
     if (
       isLocal &&
@@ -238,7 +168,7 @@ export function drawShapeTool(state, data, isLocal = false) {
     return;
   }
   logFrontendEvent("error", "tool.shape.draw_invalid_type", {
-    toolId: config.definition.toolId,
+    toolId: config.toolId,
     message: data,
   });
 }
@@ -255,7 +185,7 @@ export function pressShapeTool(state, x, y, evt) {
   state.renderedX = state.endX = x;
   state.renderedY = state.endY = y;
   state.measurement = beginDrawingPerformance(
-    state.config.definition.toolId,
+    state.config.toolId,
     evt,
     x,
     y,
@@ -270,11 +200,21 @@ export function pressShapeTool(state, x, y, evt) {
       );
     },
   );
-  const id = state.ids.generateUID(state.config.uidPrefix);
-  state.lastPos = { x, y };
-  const message = makeSeedShapeCreateMessage(state, id, x, y);
-  state.currentShape = message;
-  state.writes.drawAndSend(message);
+  state.lastPos.x = x;
+  state.lastPos.y = y;
+  state.currentShape = {
+    tool: state.tool,
+    type: MutationType.CREATE,
+    id: state.ids.generateUID(state.config.uidPrefix),
+    color: state.preferences.getColor(),
+    size: state.preferences.getSize(),
+    opacity: state.preferences.getOpacity(),
+    x,
+    y,
+    x2: x,
+    y2: y,
+  };
+  state.writes.drawAndSend(state.currentShape);
 }
 
 /**
@@ -285,19 +225,26 @@ export function pressShapeTool(state, x, y, evt) {
  * @param {boolean} [force]
  */
 export function moveShapeTool(state, x, y, evt, force = false) {
-  if (!state.currentShape) {
+  const start = state.currentShape;
+  if (!start) {
     evt?.preventDefault();
     return;
   }
   const now = performance.now();
   constrainEndPosition(state, x, y, evt);
-  const update = state.config.makeUpdateMessage(
-    state,
-    state.endX,
-    state.endY,
-    evt,
-  );
-  if (!update) return;
+  const { tool, endX: x2, endY: y2 } = state;
+  const update =
+    tool === TOOL_CODE_BY_ID["straight-line"]
+      ? { type: MutationType.UPDATE, id: start.id, tool, x2, y2 }
+      : {
+          type: MutationType.UPDATE,
+          id: start.id,
+          tool,
+          x: start.x,
+          y: start.y,
+          x2,
+          y2,
+        };
   state.measurement?.input(state.endX, state.endY, evt?.timeStamp ?? now, now);
   if (now - state.lastTime > 70 || force) {
     state.writes.drawAndSend(update);
@@ -346,7 +293,16 @@ export function cancelShapeToolTouchGesture(state) {
 function constrainEndPosition(state, x, y, evt) {
   state.endX = x;
   state.endY = y;
-  state.config.constrainEndPosition?.(state, x, y, evt);
+  const start = state.currentShape;
+  if (!start) return;
+  const mode = state.config.secondary;
+  // A mode that can switch mid-drag needs the unsnapped pointer location.
+  if (mode.duringDrag && evt) {
+    state.secondary.active ||= evt.shiftKey;
+    state.lastPos.x = x;
+    state.lastPos.y = y;
+  }
+  if (state.secondary.active) mode.constrain(state, start, x, y);
 }
 
 /** @param {ShapeToolState} state @param {number} x @param {number} y @param {ShapePointerEvent} evt @param {number} time @param {number} received */

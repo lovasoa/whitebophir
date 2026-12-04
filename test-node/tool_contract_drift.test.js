@@ -60,52 +60,18 @@ test("code-to-tool maps round trip through the explicit maps", async () => {
   }
 });
 
-test("server-safe contracts agree with the manifest for every tool", async () => {
-  const { TOOL_CONTRACT_BY_ID } = await import(CONTRACTS_PATH);
-  const { TOOL_BY_ID } = await import(MANIFEST_PATH);
-  for (const [toolId, manifestEntry] of Object.entries(TOOL_BY_ID)) {
-    const contract = TOOL_CONTRACT_BY_ID[toolId];
-    assert.ok(contract, `missing contract for ${toolId}`);
-    assert.equal(contract.id, manifestEntry.id, `${toolId} id`);
-    assert.equal(contract.toolId, manifestEntry.toolId, `${toolId} toolId`);
-    assert.equal(
-      contract.storedTagName,
-      manifestEntry.storedTagName,
-      `${toolId} storedTagName`,
-    );
-    assert.equal(
-      contract.payloadKind,
-      manifestEntry.payloadKind,
-      `${toolId} payloadKind`,
-    );
-    assert.deepEqual(
-      contract.updatableFields,
-      manifestEntry.updatableFields,
-      `${toolId} updatableFields`,
-    );
-    assert.equal(
-      contract.requiredCapability,
-      manifestEntry.requiredCapability,
-      `${toolId} requiredCapability`,
-    );
-  }
-});
-
-test("storage contracts expose serialize/summarize for every stored tool", async () => {
-  const { STORAGE_CONTRACT_BY_ID, TOOL_CONTRACT_BY_STORED_TAG_NAME } =
-    await import(CONTRACTS_PATH);
-  for (const [toolId, contract] of Object.entries(STORAGE_CONTRACT_BY_ID)) {
-    assert.equal(typeof contract.summarizeStoredSvgItem, "function", toolId);
-    assert.equal(typeof contract.serializeStoredSvgItem, "function", toolId);
-    assert.ok(
-      typeof contract.storedTagName === "string",
-      `${toolId} storedTagName`,
-    );
-    assert.equal(
-      TOOL_CONTRACT_BY_STORED_TAG_NAME[contract.storedTagName].toolId,
-      toolId,
-      `${toolId} tag round trip`,
-    );
+test("every persisted tool has one SVG codec by ID and by tag", async () => {
+  const { STORAGE_CODEC_BY_ID, STORAGE_CODEC_BY_TAG } = await import(
+    CONTRACTS_PATH
+  );
+  const { TOOL_MANIFEST } = await import("../client-data/tools/manifest.js");
+  const storedTools = TOOL_MANIFEST.filter((tool) => tool.storedTagName);
+  assert.equal(STORAGE_CODEC_BY_ID.size, storedTools.length);
+  assert.equal(STORAGE_CODEC_BY_TAG.size, storedTools.length);
+  for (const { toolId, storedTagName } of storedTools) {
+    const codec = STORAGE_CODEC_BY_ID.get(toolId);
+    assert.ok(codec, `missing codec for ${toolId}`);
+    assert.equal(STORAGE_CODEC_BY_TAG.get(storedTagName), codec);
   }
 });
 

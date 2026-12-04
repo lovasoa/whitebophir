@@ -219,37 +219,29 @@ function updateRootMetadata(prefix, metadata, seq, svgExtent) {
 }
 
 /**
+ * @param {{prefix: string, suffix: string}} envelope
  * @param {string[]} itemTags
  * @returns {string}
  */
-function joinStoredSvgItems(itemTags) {
-  return itemTags.join("");
-}
-
-/**
- * @param {string} prefix
- * @param {string[]} itemTags
- * @param {string} suffix
- * @returns {string}
- */
-function serializeStoredSvgEnvelope(prefix, itemTags, suffix) {
-  return `${prefix}${joinStoredSvgItems(itemTags)}${suffix}`;
+function serializeStoredSvgEnvelope({ prefix, suffix }, itemTags) {
+  return `${prefix}${itemTags.join("")}${suffix}`;
 }
 
 /**
  * @param {{readonly: boolean}} metadata
  * @param {number} seq
  * @param {{width: number, height: number}=} [svgExtent]
+ * @param {string} [defs] Trusted SVG markup for the definitions section.
  * @returns {{prefix: string, suffix: string}}
  */
-function createDefaultStoredSvgEnvelope(metadata, seq, svgExtent) {
+function createDefaultStoredSvgEnvelope(metadata, seq, svgExtent, defs = "") {
   const extent = normalizeSvgExtent(svgExtent);
   return {
     prefix:
       `<svg id="canvas" xmlns="http://www.w3.org/2000/svg" version="1.1" ` +
       `width="${extent.width}" height="${extent.height}" data-wbo-format="${STORED_SVG_FORMAT}" ` +
       `data-wbo-seq="${seq}" data-wbo-readonly="${metadata.readonly ? "true" : "false"}">` +
-      `<defs id="defs"></defs><g id="drawingArea">`,
+      `<defs id="defs">${defs}</defs><g id="drawingArea">`,
     suffix: `</g><g id="cursors"></g></svg>`,
   };
 }

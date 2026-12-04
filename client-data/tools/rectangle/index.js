@@ -1,8 +1,6 @@
-import { TOOL_BY_ID } from "../manifest.js";
 import {
   constrainEqualSpanToBoard,
   createShapeToolBoot,
-  makeBoxShapeUpdateMessage,
 } from "../shape_tool.js";
 
 export {
@@ -17,33 +15,14 @@ export {
   releaseShapeTool as release,
 } from "../shape_tool.js";
 
-const definition = TOOL_BY_ID["rectangle"];
-
-/** @typedef {import("../shape_tool.js").ShapeCreateMessage<typeof definition.id>} RectangleCreateMessage */
-/** @typedef {import("../shape_tool.js").ShapeBoxUpdateMessage<typeof definition.id>} RectangleUpdateMessage */
-const secondary = {
-  name: "Square",
-  icon: "tools/rectangle/icon-square.svg",
-  active: false,
-};
-
-/** @type {import("../shape_tool.js").ShapeToolConfig} */
-const config = {
-  definition,
-  secondary,
-  uidPrefix: "r",
-  constrainEndPosition: (state, x, y) => {
-    const start = state.currentShape;
-    if (!start) return;
-    if (state.secondary?.active) {
-      constrainEqualSpanToBoard(state, start, x, y);
-      x = state.endX;
-      y = state.endY;
-    }
-    state.endX = x;
-    state.endY = y;
+export const boot = createShapeToolBoot({
+  toolId: "rectangle",
+  secondary: {
+    name: "Square",
+    icon: "icon-square.svg",
+    constrain: constrainEqualSpanToBoard,
   },
-  makeUpdateMessage: makeBoxShapeUpdateMessage,
+  uidPrefix: "r",
   applyShapeGeometry: (rect, data) => {
     const rectangle = /** @type {SVGRectElement} */ (rect);
     const x = data.x ?? data.x2;
@@ -53,6 +32,4 @@ const config = {
     rectangle.width.baseVal.value = Math.abs(data.x2 - x);
     rectangle.height.baseVal.value = Math.abs(data.y2 - y);
   },
-};
-
-export const boot = createShapeToolBoot(config);
+});

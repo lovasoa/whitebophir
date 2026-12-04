@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 
 import MessageCommon from "../../client-data/js/message_common.js";
-import { TOOL_CONTRACT_BY_ID as TOOL_BY_ID } from "../../client-data/tools/contracts.js";
+import { STORAGE_CODEC_BY_ID } from "../../client-data/tools/contracts.js";
 import observability from "../observability/index.mjs";
 import { parseLegacyStoredBoard } from "./legacy_json_board_source.mjs";
 import { storedSvgSerializeHelpers } from "./stored_svg_item_codec.mjs";
@@ -66,11 +66,11 @@ async function toSVG(obj, writeable) {
     }
     const elem = elems[index];
     if (!elem) continue;
-    const contract = TOOL_BY_ID[elem.tool];
-    if (typeof contract?.serializeStoredSvgItem === "function") {
+    const codec = STORAGE_CODEC_BY_ID.get(elem.tool);
+    if (codec) {
       // Keep the standalone export's legacy defaults while sharing tool geometry.
       writeable.write(
-        contract.serializeStoredSvgItem(
+        codec.serializeStoredSvgItem(
           {
             ...elem,
             id: elem.tool === "text" ? elem.id || "t" : elem.id,
