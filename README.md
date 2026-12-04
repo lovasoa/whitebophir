@@ -29,15 +29,13 @@ Try [wbo.ophir.dev](https://wbo.ophir.dev). For contributors, see the short
 
 The Docker image is available as [`lovasoa/wbo`](https://hub.docker.com/r/lovasoa/wbo).
 
-You can run the following bash command to launch WBO on port 5001, while persisting the boards outside of docker:
+To run WBO at `http://localhost:5001` with persistent boards:
 
 ```bash
 mkdir wbo-boards # Create a directory that will contain your whiteboards
 chown -R 1000:1000 wbo-boards # Make this directory accessible to WBO
 docker run -it --publish 5001:80 --volume "$(pwd)/wbo-boards:/opt/app/server-data" lovasoa/wbo:latest # run wbo
 ```
-
-You can then access WBO at `http://localhost:5001`.
 
 The official Docker image does not force an IP source. By default the application uses `WBO_IP_SOURCE=remoteAddress`. If you run the container behind a trusted proxy or CDN, set `-e WBO_IP_SOURCE=...` explicitly, for example `X-Forwarded-For`, `Forwarded`, or `CF-Connecting-IP`.
 
@@ -115,7 +113,7 @@ Stop the server before editing stored board files so an in-memory save cannot
 overwrite the change. Back up `board-<boardName>.svg` in `WBO_HISTORY_DIR`, set
 `data-wbo-readonly="true"` on its root `<svg>`, then restart the server. Set it to
 `false` to make the board writable again. Editors and moderators can still edit
-read-only boards. Legacy JSON boards are migrated to SVG when loaded.
+read-only boards.
 
 ## Configuration
 
@@ -144,9 +142,13 @@ Back up `WBO_HISTORY_DIR`. Accepted edits are saved asynchronously, so a crash
 can lose changes since the last completed save. Run one server process per
 history directory; independent writers are not supported.
 
+When upgrading a directory with old `board-*.json` files, stop WBO and run
+`node scripts/migrate-json-boards.mjs /path/to/history` as the board directory
+owner before restarting. The script needs only Node.js. It keeps the JSON
+originals and skips boards that already have an SVG or `.svg.bak` file.
+
 Failed loads leave unreadable SVGs in place; a validated `.svg.bak` replaces
-them after quarantine. This staging file is not a durable backup. See the
-[architecture guide](./ARCHITECTURE.md) for persistence and replay boundaries.
+them after quarantine. Staging files are not backups.
 
 ## SVG preview
 

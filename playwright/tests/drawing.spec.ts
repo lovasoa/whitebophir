@@ -437,11 +437,11 @@ test.describe("drawing and persistence", () => {
         type: "text",
         id: "scaled-text",
         tool: "text",
-        x: 24,
-        y: 40,
-        size: 36,
+        x: 240,
+        y: 400,
+        size: 360,
         color: "#111111",
-        transform: { a: 0.8, b: 0, c: 0, d: 0.8, e: 4.8, f: 8 },
+        transform: { a: 0.8, b: 0, c: 0, d: 0.8, e: 48, f: 80 },
         txt: originalText,
       },
     });
@@ -661,15 +661,14 @@ test.describe("drawing and persistence", () => {
   }) => {
     await server.writeBoard(server.dataPath, "eraser-test", {
       "erase-rect": {
-        type: "rect",
         id: "erase-rect",
         tool: "rectangle",
-        x: 260,
-        y: 180,
-        x2: 340,
-        y2: 240,
+        x: 2600,
+        y: 1800,
+        x2: 3400,
+        y2: 2400,
         color: "#123456",
-        size: 4,
+        size: 40,
       },
     });
 

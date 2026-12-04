@@ -12,7 +12,6 @@ const {
   loadBoardData,
   withBoardHistoryDir,
   withEnv,
-  writeBoard,
 } = require("./test_helpers.js");
 const {
   pinReplayBaseline,
@@ -251,7 +250,6 @@ function clearMessage() {
  * @param {{
  *   historyDir: string,
  *   boardName: string,
- *   storedBoard?: any,
  *   storedSvg?: string,
  * }} options
  * @returns {Promise<{
@@ -261,13 +259,10 @@ function clearMessage() {
  * }>}
  */
 async function withLoadedBoard(options) {
-  const { historyDir, boardName, storedBoard, storedSvg } = options;
+  const { historyDir, boardName, storedSvg } = options;
   const BoardData = getBoardDataClass();
   const config = createConfig({ HISTORY_DIR: historyDir });
   const svgPath = path.join(historyDir, `board-${boardName}.svg`);
-  if (storedBoard !== undefined) {
-    await writeBoard(historyDir, boardName, storedBoard);
-  }
   if (storedSvg !== undefined) {
     await fs.writeFile(svgPath, storedSvg, "utf8");
   }
@@ -1208,96 +1203,6 @@ test("BoardData.load rejects unreadable boards instead of publishing empty state
     assert.equal(empty.loadSource, "empty");
     assert.equal(empty.authoritativeItemCount(), 0);
   });
-});
-
-test("BoardData.load normalizes stored board items from disk", async () => {
-  await withBoardHistoryDir("wbo-board-data-load-", async ({ historyDir }) => {
-    const BoardData = getBoardDataClass();
-    const config = createConfig({ HISTORY_DIR: historyDir });
-    await writeBoard(historyDir, "normalized-load", {
-      bad1: {
-        ...rectangleMessage(
-          "wrong-id",
-          "#abcdef",
-          200,
-          -100,
-          "20.333",
-          "70000",
-          40,
-        ),
-        tool: "rectangle",
-        type: "rect",
-        opacity: 3,
-        ignored: true,
-      },
-      bad2: {
-        tool: "Unknown",
-        id: "bad2",
-      },
-    });
-
-    const board = await loadBoard(BoardData, "normalized-load", config);
-
-    assert.equal(board.get("bad1"), undefined);
-    assert.equal(board.get("bad2"), undefined);
-  });
-});
-
-test("BoardData.load eagerly migrates legacy json boards to svg", async () => {
-  await withBoardHistoryDir(
-    "wbo-board-json-migrate-",
-    async ({ historyDir }) => {
-      const BoardData = getBoardDataClass();
-      const config = createConfig({ HISTORY_DIR: historyDir });
-      await writeBoard(historyDir, "legacy-migrate", {
-        __wbo_meta__: { readonly: true },
-        rect: {
-          ...rectangleMessage("rect", "#123456", 4, 0, 0, 10, 10),
-          tool: "rectangle",
-          type: "rect",
-        },
-        pencil: {
-          id: "pencil",
-          tool: "pencil",
-          type: "line",
-          color: "#8844aa",
-          size: 4,
-          opacity: 1,
-          _children: [
-            { x: 60, y: 80 },
-            { x: 120, y: 130 },
-            { x: 180, y: 100 },
-            { x: 230, y: 170 },
-          ],
-        },
-        text: {
-          id: "text",
-          tool: "text",
-          type: "new",
-          x: 360,
-          y: 180,
-          color: "#111111",
-          size: 18,
-          txt: "Slow sync",
-        },
-      });
-
-      const board = await loadBoard(BoardData, "legacy-migrate", config);
-      const svgPath = path.join(historyDir, "board-legacy-migrate.svg");
-      const svg = await fs.readFile(svgPath, "utf8");
-
-      assert.equal(board.metadata.readonly, true);
-      assert.equal(board.get("rect").tool, "rectangle");
-      assert.equal(board.get("pencil").tool, "pencil");
-      assert.equal(board.get("text").tool, "text");
-      assert.match(svg, /data-wbo-format="whitebophir-svg-v2"/);
-      assert.match(svg, /data-wbo-readonly="true"/);
-      assert.match(svg, /<rect id="rect" x="0" y="0" width="100" height="100"/);
-      assert.match(svg, /<path id="pencil" d="M 600 800/);
-      assert.match(svg, />Slow sync<\/text>/);
-      assert.doesNotMatch(svg, /data-wbo-item|data-wbo-tool/);
-    },
-  );
 });
 
 test("BoardData eagerly loads canonical persisted svg items before applying updates", async () => {

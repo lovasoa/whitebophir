@@ -1,6 +1,5 @@
 import { stat } from "node:fs/promises";
 import observability from "../observability/index.mjs";
-import { boardJsonPath } from "../persistence/legacy_json_board_source.mjs";
 import { boardSvgBackupPath } from "../persistence/svg_board_paths.mjs";
 import {
   readCanonicalBoardState,
@@ -547,16 +546,10 @@ async function unsafeSaveBoard(board) {
 async function loadBoardData(BoardDataClass, name, config) {
   const boardData = new BoardDataClass(name, config);
   let traceRoot = false;
-  for (const candidateFile of [
-    boardData.file,
-    boardJsonPath(name, boardData.historyDir),
-  ]) {
-    try {
-      const candidate = await stat(candidateFile);
-      traceRoot = candidate.size >= STANDALONE_BOARD_LOAD_BYTES_THRESHOLD;
-      if (traceRoot) break;
-    } catch {}
-  }
+  try {
+    const stored = await stat(boardData.file);
+    traceRoot = stored.size >= STANDALONE_BOARD_LOAD_BYTES_THRESHOLD;
+  } catch {}
   return tracing.withExpensiveActiveSpan(
     "board.load",
     {

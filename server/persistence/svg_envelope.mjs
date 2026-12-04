@@ -231,17 +231,16 @@ function serializeStoredSvgEnvelope({ prefix, suffix }, itemTags) {
  * @param {{readonly: boolean}} metadata
  * @param {number} seq
  * @param {{width: number, height: number}=} [svgExtent]
- * @param {string} [defs] Trusted SVG markup for the definitions section.
  * @returns {{prefix: string, suffix: string}}
  */
-function createDefaultStoredSvgEnvelope(metadata, seq, svgExtent, defs = "") {
+function createDefaultStoredSvgEnvelope(metadata, seq, svgExtent) {
   const extent = normalizeSvgExtent(svgExtent);
   return {
     prefix:
       `<svg id="canvas" xmlns="http://www.w3.org/2000/svg" version="1.1" ` +
       `width="${extent.width}" height="${extent.height}" data-wbo-format="${STORED_SVG_FORMAT}" ` +
       `data-wbo-seq="${seq}" data-wbo-readonly="${metadata.readonly ? "true" : "false"}">` +
-      `<defs id="defs">${defs}</defs><g id="drawingArea">`,
+      `<defs id="defs"></defs><g id="drawingArea">`,
     suffix: `</g><g id="cursors"></g></svg>`,
   };
 }

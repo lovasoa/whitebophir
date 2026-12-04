@@ -43,8 +43,8 @@ belongs to tools, so it never delays mutation sequencing or acknowledgements.
 representation avoids replaying an entire board just to display it. In memory,
 the server keeps canonical item summaries for validation and updates. Structural
 scans, summaries, and full geometry are separate so opening or saving a dense
-Pencil board does not require decoding every point. Legacy JSON is migration
-input. Staging files and quarantine handle interrupted saves and unreadable
+Pencil board does not require decoding every point. Staging files and
+quarantine handle interrupted saves and unreadable
 documents; structural corruption is an error, not an invitation to invent data.
 
 **Ordered mutations bridge snapshots and collaboration.** The replay log covers

@@ -13,6 +13,7 @@ const {
   request,
   requestRaw,
   withEnv,
+  writeBoard,
 } = require("./test_helpers.js");
 
 const SERVER_PATH = path.join(__dirname, "..", "server", "server.mjs");
@@ -22,13 +23,6 @@ const TEMPLATING_PATH = path.join(
   "server",
   "http",
   "templating.mjs",
-);
-const CREATE_SVG_PATH = path.join(
-  __dirname,
-  "..",
-  "server",
-  "persistence",
-  "create_svg.mjs",
 );
 const CONFIGURATION_PATH = path.join(
   __dirname,
@@ -202,7 +196,6 @@ test("in-process server imports do not register process signal handlers", async 
     SERVER_PATH,
     TEMPLATING_PATH,
     CONFIGURATION_PATH,
-    CREATE_SVG_PATH,
     CHECK_OUTPUT_DIRECTORY_PATH,
     CLIENT_CONFIGURATION_PATH,
     JWTAUTH_PATH,
@@ -238,7 +231,6 @@ test("server returns 400 for preview and download routes without a board name", 
     SERVER_PATH,
     TEMPLATING_PATH,
     CONFIGURATION_PATH,
-    CREATE_SVG_PATH,
     CHECK_OUTPUT_DIRECTORY_PATH,
     CLIENT_CONFIGURATION_PATH,
     JWTAUTH_PATH,
@@ -270,7 +262,6 @@ test("server returns 404 instead of 500 when preview board data is missing", asy
     SERVER_PATH,
     TEMPLATING_PATH,
     CONFIGURATION_PATH,
-    CREATE_SVG_PATH,
     CHECK_OUTPUT_DIRECTORY_PATH,
     CLIENT_CONFIGURATION_PATH,
     JWTAUTH_PATH,
@@ -323,7 +314,6 @@ test("board pages redirect non-canonical board names to canonical urls", async (
     SERVER_PATH,
     TEMPLATING_PATH,
     CONFIGURATION_PATH,
-    CREATE_SVG_PATH,
     CHECK_OUTPUT_DIRECTORY_PATH,
     CLIENT_CONFIGURATION_PATH,
     JWTAUTH_PATH,
@@ -362,7 +352,6 @@ test("server rejects invalid non-board-page board names with 400 instead of 500"
     SERVER_PATH,
     TEMPLATING_PATH,
     CONFIGURATION_PATH,
-    CREATE_SVG_PATH,
     CHECK_OUTPUT_DIRECTORY_PATH,
     CLIENT_CONFIGURATION_PATH,
     JWTAUTH_PATH,
@@ -397,7 +386,6 @@ test("random route redirects to a canonical pronounceable board name", async () 
     SERVER_PATH,
     TEMPLATING_PATH,
     CONFIGURATION_PATH,
-    CREATE_SVG_PATH,
     CHECK_OUTPUT_DIRECTORY_PATH,
     CLIENT_CONFIGURATION_PATH,
     JWTAUTH_PATH,
@@ -605,7 +593,6 @@ test("board pages set an httpOnly user secret cookie when missing", async () => 
     SERVER_PATH,
     TEMPLATING_PATH,
     CONFIGURATION_PATH,
-    CREATE_SVG_PATH,
     CHECK_OUTPUT_DIRECTORY_PATH,
     CLIENT_CONFIGURATION_PATH,
     JWTAUTH_PATH,
@@ -639,7 +626,6 @@ test("board pages preserve a valid incoming user secret cookie and do not rotate
     SERVER_PATH,
     TEMPLATING_PATH,
     CONFIGURATION_PATH,
-    CREATE_SVG_PATH,
     CHECK_OUTPUT_DIRECTORY_PATH,
     CLIENT_CONFIGURATION_PATH,
     JWTAUTH_PATH,
@@ -704,7 +690,6 @@ test("server preserves an incoming request id header", async () => {
     SERVER_PATH,
     TEMPLATING_PATH,
     CONFIGURATION_PATH,
-    CREATE_SVG_PATH,
     CHECK_OUTPUT_DIRECTORY_PATH,
     CLIENT_CONFIGURATION_PATH,
     JWTAUTH_PATH,
@@ -740,7 +725,6 @@ test("server rejects malformed double-slash request targets with 400", async () 
     SERVER_PATH,
     TEMPLATING_PATH,
     CONFIGURATION_PATH,
-    CREATE_SVG_PATH,
     CHECK_OUTPUT_DIRECTORY_PATH,
     CLIENT_CONFIGURATION_PATH,
     JWTAUTH_PATH,
@@ -774,7 +758,6 @@ test("server returns 400 for malformed low-level HTTP parser input", async () =>
     SERVER_PATH,
     TEMPLATING_PATH,
     CONFIGURATION_PATH,
-    CREATE_SVG_PATH,
     CHECK_OUTPUT_DIRECTORY_PATH,
     CLIENT_CONFIGURATION_PATH,
     JWTAUTH_PATH,
@@ -1282,55 +1265,6 @@ test("board pages inline the authoritative svg baseline before client boot", asy
   }
 });
 
-test("board pages fall back to legacy json metadata and inline baseline rendering", async () => {
-  const dirs = await createServerDirs();
-  await fs.writeFile(
-    path.join(dirs.historyDir, "board-legacy-inline.json"),
-    JSON.stringify({
-      __wbo_meta__: { readonly: true },
-      "rect-1": {
-        id: "rect-1",
-        tool: "rectangle",
-        type: "rect",
-        x: 1,
-        y: 2,
-        x2: 30,
-        y2: 40,
-        color: "#123456",
-        size: 4,
-      },
-    }),
-    "utf8",
-  );
-
-  const app = await createTestServer(
-    createServerConfig(dirs, { WEBROOT: CLIENT_WEBROOT }),
-  );
-  try {
-    const response = await request(app, "/boards/legacy-inline");
-
-    assert.equal(response.statusCode, 200);
-    assert.deepEqual(parseRenderedBoardState(response.body), {
-      readonly: true,
-      canEdit: false,
-      canClear: false,
-      canBan: false,
-      canUnban: false,
-      canGrantTemporaryModerator: false,
-      canReport: true,
-      canWrite: false,
-    });
-    assert.match(response.body, /toolID-hand/);
-    assert.match(response.body, /id="toolID-pencil"[^>]*hidden/);
-    assert.match(
-      response.body,
-      /<div id="board">\s*<svg id="canvas"[\s\S]*data-wbo-readonly="true"[\s\S]*<rect id="rect-1"/,
-    );
-  } finally {
-    await closeServer(app);
-  }
-});
-
 test("board pages render JWT-disabled writable capability state without Clear", async () => {
   const dirs = await createServerDirs();
   const app = await createTestServer(
@@ -1668,11 +1602,7 @@ test("static assets are no-store in development and revalidate in production", a
 test("board-scoped JWTs can access their authorized board pages", async () => {
   const dirs = await createServerDirs();
   const authSecret = "test-secret";
-  await fs.writeFile(
-    path.join(dirs.historyDir, "board-readonly-auth.json"),
-    JSON.stringify({ __wbo_meta__: { readonly: true } }),
-    "utf8",
-  );
+  await writeBoard(dirs.historyDir, "readonly-auth", {}, { readonly: true });
   const boardReaderToken = jsonwebtoken.sign(
     { sub: "reader", roles: ["reader:readonly-test"] },
     authSecret,

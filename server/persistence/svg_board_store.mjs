@@ -3,7 +3,6 @@ import fs from "node:fs";
 import { readFile, rename, stat, writeFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { finished } from "node:stream/promises";
-import MessageCommon from "../../client-data/js/message_common.js";
 import {
   appendPersistedPencilPath,
   renderPencilPath,
@@ -16,16 +15,9 @@ import {
 import {
   createDefaultSvgExtent,
   createSvgExtent,
-  DEFAULT_SVG_SIZE,
   extendSvgExtentForItem,
-  SVG_MARGIN,
 } from "../board/svg_extent.mjs";
 import observability from "../observability/index.mjs";
-import {
-  boardJsonPath,
-  readLegacyBoardState,
-} from "./legacy_json_board_source.mjs";
-import { normalizeLegacyBoardForSvg } from "./legacy_json_svg_migration.mjs";
 import {
   serializeStoredSvgItem,
   storedSvgSerializeHelpers,
@@ -60,6 +52,11 @@ function defaultBoardMetadata() {
     seq: 0,
   };
 }
+
+const EMPTY_BOARD_SVG = serializeStoredSvgEnvelope(
+  createDefaultStoredSvgEnvelope(defaultBoardMetadata(), 0),
+  [],
+);
 
 /**
  * @param {string} prefix
@@ -254,63 +251,6 @@ function createStoredSvgSeqMismatchError(expectedSeq, actualSeq) {
 }
 
 /**
- * @param {{[name: string]: any}} board
- * @returns {{itemTags: string[], sourceItemCount: number, ignoredChildlessPencilCount: number}}
- */
-function collectSerializedLegacyItems(board) {
-  const items = Object.values(normalizeLegacyBoardForSvg(board));
-  const itemTags = [];
-  let ignoredChildlessPencilCount = 0;
-  for (const item of items) {
-    const serialized = serializeStoredSvgItem(item);
-    if (!serialized) {
-      if (
-        item?.tool === "pencil" &&
-        (!Array.isArray(item._children) || item._children.length === 0)
-      ) {
-        ignoredChildlessPencilCount += 1;
-      }
-      continue;
-    }
-    itemTags.push(serialized);
-  }
-  return {
-    itemTags,
-    sourceItemCount: items.length,
-    ignoredChildlessPencilCount,
-  };
-}
-
-/**
- * @param {{[name: string]: any}} board
- * @returns {{width: number, height: number}}
- */
-function computeBoardDimensions(board) {
-  const maxPoint = Object.values(board).reduce(
-    (current, item) => {
-      const bounds = MessageCommon.getLocalGeometryBounds(item);
-      if (!bounds) return current;
-      return {
-        x: Math.max(current.x, bounds.maxX),
-        y: Math.max(current.y, bounds.maxY),
-      };
-    },
-    { x: DEFAULT_SVG_SIZE - SVG_MARGIN, y: DEFAULT_SVG_SIZE - SVG_MARGIN },
-  );
-  return {
-    width: Math.max(DEFAULT_SVG_SIZE, Math.ceil(maxPoint.x + SVG_MARGIN)),
-    height: Math.max(DEFAULT_SVG_SIZE, Math.ceil(maxPoint.y + SVG_MARGIN)),
-  };
-}
-
-const GENERATED_BASELINE_DEFS =
-  `<style type="text/css"><![CDATA[` +
-  `text {font-family:"Arial"}` +
-  `path {fill:none;stroke-linecap:round;stroke-linejoin:round;}` +
-  `rect {fill:none}ellipse {fill:none}line {fill:none}` +
-  `]]></style>`;
-
-/**
  * @param {string} boardName
  * @param {{historyDir?: string}=} [options]
  * @returns {Promise<{
@@ -379,29 +319,17 @@ async function readCanonicalBoardState(boardName, options) {
       };
     },
   );
-  if (state) return state;
-
-  try {
-    const parsed = await readLegacyBoardState(boardName, {
-      historyDir: historyDir,
-    });
-    await migrateLegacyJsonBoardToSvg(boardName, parsed, options);
-    return readCanonicalBoardState(boardName, options);
-  } catch (error) {
-    if (errorCode(error) !== "ENOENT") {
-      throw error;
+  return (
+    state ?? {
+      itemsById: new Map(),
+      paintOrder: [],
+      metadata: defaultBoardMetadata(),
+      seq: 0,
+      source: "empty",
+      byteLength: 0,
+      svgExtent: createDefaultSvgExtent(),
     }
-  }
-
-  return {
-    itemsById: new Map(),
-    paintOrder: [],
-    metadata: defaultBoardMetadata(),
-    seq: 0,
-    source: "empty",
-    byteLength: 0,
-    svgExtent: createDefaultSvgExtent(),
-  };
+  );
 }
 
 /**
@@ -413,8 +341,7 @@ async function boardExists(boardName, config) {
   const historyDir = config.HISTORY_DIR;
   return (
     (await fileExists(boardSvgPath(boardName, historyDir))) ||
-    (await fileExists(boardSvgBackupPath(boardName, historyDir))) ||
-    (await fileExists(boardJsonPath(boardName, historyDir)))
+    (await fileExists(boardSvgBackupPath(boardName, historyDir)))
   );
 }
 
@@ -494,57 +421,6 @@ async function writeSerializedBoardState(
     board: boardName,
     ...(savedFile ? { "file.size": savedFile.size } : {}),
     "wbo.svg.seq": seq,
-  });
-}
-
-/**
- * @param {string} boardName
- * @param {{board: {[name: string]: any}, metadata: BoardMetadata}} parsed
- * @param {{historyDir?: string}=} [options]
- * @returns {Promise<void>}
- */
-async function migrateLegacyJsonBoardToSvg(boardName, parsed, options) {
-  const historyDir = options?.historyDir;
-  const file = boardSvgPath(boardName, historyDir);
-  const backupFile = boardSvgBackupPath(boardName, historyDir);
-  const tmpFile = createTempSvgPath(backupFile);
-  const { itemTags, sourceItemCount, ignoredChildlessPencilCount } =
-    collectSerializedLegacyItems(parsed.board);
-  const serializedItemCount = itemTags.length;
-  const requiredSerializedItemCount =
-    sourceItemCount - ignoredChildlessPencilCount;
-  logSvgStoreInfo("svg.migration_started", {
-    board: boardName,
-    "wbo.legacy.item_count": sourceItemCount,
-    "wbo.svg.item_count": serializedItemCount,
-  });
-  if (requiredSerializedItemCount > 0 && serializedItemCount === 0) {
-    logger.error("svg.migration_failed", {
-      board: boardName,
-      "wbo.legacy.item_count": sourceItemCount,
-      "wbo.svg.item_count": serializedItemCount,
-      reason: "legacy_items_not_serializable",
-    });
-    throw new Error(
-      `Legacy board migration produced no SVG items for "${boardName}"`,
-    );
-  }
-  if (requiredSerializedItemCount > serializedItemCount) {
-    logger.warn("svg.migration_partial", {
-      board: boardName,
-      "wbo.legacy.item_count": sourceItemCount,
-      "wbo.svg.item_count": serializedItemCount,
-    });
-  }
-  const envelope = createDefaultStoredSvgEnvelope(parsed.metadata, 0);
-  const svg = serializeStoredSvgEnvelope(envelope, itemTags);
-  await writeFile(tmpFile, svg, { flag: "wx" });
-  await rename(tmpFile, backupFile);
-  await rename(backupFile, file);
-  logSvgStoreInfo("svg.migration_completed", {
-    board: boardName,
-    "wbo.legacy.item_count": sourceItemCount,
-    "wbo.svg.item_count": serializedItemCount,
   });
 }
 
@@ -883,37 +759,13 @@ async function rewriteStoredSvgFromCanonical(
 }
 
 /** @param {string} boardName @param {{historyDir?: string}} [options] */
-async function readGeneratedBaseline(boardName, options) {
-  const legacy = await readLegacyBoardState(boardName, options).catch(
-    (error) => {
-      if (errorCode(error) !== "ENOENT") throw error;
-      return null;
-    },
-  );
-  const board = legacy?.board ?? {};
-  const metadata = { readonly: legacy?.metadata.readonly === true, seq: 0 };
-  const envelope = createDefaultStoredSvgEnvelope(
-    metadata,
-    metadata.seq,
-    computeBoardDimensions(board),
-    GENERATED_BASELINE_DEFS,
-  );
-  return {
-    metadata,
-    inlineBoardSvg: serializeStoredSvgEnvelope(
-      envelope,
-      collectSerializedLegacyItems(board).itemTags,
-    ),
-  };
-}
-
-/** @param {string} boardName @param {{historyDir?: string}} [options] */
 async function readBoardDocumentState(boardName, options) {
   const stored = await readStoredSvgMetadata(boardName, options);
   return stored
     ? { ...stored, inlineBoardSvg: null }
     : {
-        ...(await readGeneratedBaseline(boardName, options)),
+        metadata: { readonly: false, seq: 0 },
+        inlineBoardSvg: EMPTY_BOARD_SVG,
         source: /** @type {const} */ ("generated"),
         byteLength: 0,
       };
@@ -930,10 +782,7 @@ async function readServedBaseline(boardName, options) {
     options?.historyDir,
     ({ file }) => readFile(file, "utf8"),
   );
-  return (
-    storedSvg ??
-    (await readGeneratedBaseline(boardName, options)).inlineBoardSvg
-  );
+  return storedSvg ?? EMPTY_BOARD_SVG;
 }
 
 /**
@@ -952,13 +801,11 @@ async function streamServedBaseline(boardName, options) {
     // Recovery promotes the backup before returning; stream the final path.
     return fs.createReadStream(boardSvgPath(boardName, historyDir));
   }
-  const { inlineBoardSvg } = await readGeneratedBaseline(boardName, options);
-  return Readable.from([inlineBoardSvg]);
+  return Readable.from([EMPTY_BOARD_SVG]);
 }
 
 export {
   boardExists,
-  boardJsonPath,
   boardSvgBackupPath,
   boardSvgPath,
   readBoardDocumentState,

@@ -324,20 +324,20 @@ async function createSocketScenario(options = {}, fn) {
 /**
  * @param {string} historyDir
  * @param {string} name
- * @returns {string}
- */
-function boardFile(historyDir, name) {
-  return path.join(historyDir, `board-${name}.json`);
-}
-
-/**
- * @param {string} historyDir
- * @param {string} name
  * @param {any} storedBoard
+ * @param {{readonly: boolean}} [metadata]
  * @returns {Promise<void>}
  */
-async function writeBoard(historyDir, name, storedBoard) {
-  await fs.writeFile(boardFile(historyDir, name), JSON.stringify(storedBoard));
+async function writeBoard(
+  historyDir,
+  name,
+  storedBoard,
+  metadata = { readonly: false },
+) {
+  const {
+    writeBoardState,
+  } = require("../server/persistence/svg_board_store.mjs");
+  await writeBoardState(name, storedBoard, metadata, 0, { historyDir });
 }
 
 /**
@@ -540,7 +540,6 @@ module.exports = {
   MESSAGE_VALIDATION_PATH,
   SOCKET_POLICY_PATH,
   SOCKETS_PATH,
-  boardFile,
   closeServer,
   clearModuleCache,
   collectIncomingMessage,
