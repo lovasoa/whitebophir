@@ -13,6 +13,17 @@ export const LIMITS = {
 };
 
 /**
+ * @param {number} childCount
+ * @param {number | undefined} maxChildren
+ * @param {boolean} [canClear]
+ */
+export function exceedsBatchChildLimit(childCount, maxChildren, canClear) {
+  return (
+    canClear !== true && maxChildren !== undefined && childCount > maxChildren
+  );
+}
+
+/**
  * @param {unknown} value
  * @returns {number | null}
  */

@@ -35,6 +35,7 @@ import { logFrontendEvent } from "../../js/frontend_logging.js";
 import { createUiIcon, setUiIconUrl } from "../../js/ui_icon.js";
 import { transformedBBox } from "../../js/intersect.js";
 import MessageCommon from "../../js/message_common.js";
+import { exceedsBatchChildLimit } from "../../js/message_limits.js";
 import { MutationType } from "../../js/message_tool_metadata.js";
 import { BOARD_CAPABILITY, boardStateGrantsCapability } from "../manifest.js";
 import { TOOL_CODE_BY_ID } from "../tool-order.js";
@@ -67,6 +68,8 @@ import { deleteBoardElementById } from "../eraser/index.js";
 /** @typedef {{ name: string, icon: string, active: boolean, switch?: () => void }} HandSecondary */
 
 const INTERSECTION_SELECTION_TIMEOUT_MS = 120;
+const ACTION_BUTTON_SIZE = 24;
+const ACTION_BUTTON_SPACING = 2;
 
 export const touchListenerOptions = { passive: true };
 
@@ -204,6 +207,14 @@ function createBatchMessage(children) {
  * @param {(assetFile: string) => string} assetUrl
  */
 function createInitialState(Tools, assetUrl) {
+  const selectionChrome = createSelectionChrome();
+  const selectionLimitNotice = document.createElement("div");
+  selectionLimitNotice.className = "hand-selection-notice";
+  selectionLimitNotice.textContent = Tools.i18n.t(
+    "selection_too_large_to_edit",
+  );
+  selectionLimitNotice.hidden = true;
+  selectionChrome.appendChild(selectionLimitNotice);
   return {
     Tools,
     assetUrl,
@@ -215,10 +226,12 @@ function createInitialState(Tools, assetUrl) {
     selected: /** @type {HandSelection} */ (null),
     selectedEls: /** @type {(SVGGraphicsElement & { id: string })[]} */ ([]),
     selectionRect: /** @type {BoardRect | null} */ (null),
-    selectionChrome: /** @type {HTMLElement} */ (/** @type {unknown} */ (null)),
-    selectionOverlay: /** @type {BoardHtmlOverlay} */ (
-      /** @type {unknown} */ (null)
-    ),
+    selectionLimitNotice,
+    selectionOverlay: createBoardHtmlOverlay({
+      board: Tools.board,
+      viewport: Tools.viewport,
+      element: selectionChrome,
+    }),
     initialSelectionRect: /** @type {BoardRect | null} */ (null),
     currentTransform: /** @type {HandTransformHandler | null} */ (null),
     transformElements: /** @type {TransformState[]} */ ([]),
@@ -286,19 +299,18 @@ function createActionButton(state, name, icon, index, onClick, options) {
     state,
     name,
     icon,
-    24,
-    24,
+    ACTION_BUTTON_SIZE,
+    ACTION_BUTTON_SIZE,
     (me, rect, scale) => ({
       x:
         selectionActionButtonX(state, rect.x) +
-        (options?.requiredCapability === null &&
-        !state.Tools.permissions.canEdit
+        (options?.requiredCapability === null && !canEditSelection(state)
           ? 0
           : ((index -
               (state.Tools.permissions.canUseRestrictedTools === false
                 ? 1
                 : 0)) *
-              (me.origWidth + 2)) /
+              (me.origWidth + ACTION_BUTTON_SPACING)) /
             scale),
       y: selectionActionButtonY(rect, me.origHeight, scale),
       width: me.origWidth / scale,
@@ -315,12 +327,6 @@ function createActionButton(state, name, icon, index, onClick, options) {
  */
 function createState(Tools, assetUrl) {
   const state = createInitialState(Tools, assetUrl);
-  state.selectionChrome = createSelectionChrome();
-  state.selectionOverlay = createBoardHtmlOverlay({
-    board: Tools.board,
-    viewport: Tools.viewport,
-    element: state.selectionChrome,
-  });
   state.selectionButtons = [
     createActionButton(
       state,
@@ -393,12 +399,22 @@ function getParentMathematics(el) {
 }
 
 /** @param {HandState} state */
+function canEditSelection(state) {
+  const { config, permissions } = state.Tools;
+  return (
+    permissions.canEdit === true &&
+    !exceedsBatchChildLimit(
+      state.selectedEls.length,
+      config.serverConfig.MAX_CHILDREN,
+      permissions.canClear,
+    )
+  );
+}
+
+/** @param {HandState} state */
 function deleteSelection(state) {
   if (
-    !boardStateGrantsCapability(
-      state.Tools.permissions,
-      BOARD_CAPABILITY.RESTRICTED_TOOLS,
-    ) ||
+    !canUseSelectionAction(state, BOARD_CAPABILITY.RESTRICTED_TOOLS) ||
     state.selectedEls.length === 0
   )
     return;
@@ -411,7 +427,7 @@ function deleteSelection(state) {
 /** @param {HandState} state */
 function duplicateSelection(state) {
   if (
-    !state.Tools.permissions.canEdit ||
+    !canEditSelection(state) ||
     state.selectorState !== state.selectorStates.pointing ||
     state.selectedEls.length === 0
   ) {
@@ -521,10 +537,7 @@ function createButton(
 
   /** @param {MouseEvent | TouchEvent} event */
   function runAction(event) {
-    if (
-      !boardStateGrantsCapability(state.Tools.permissions, requiredCapability)
-    )
-      return;
+    if (!canUseSelectionAction(state, requiredCapability)) return;
     const point = eventBoardPoint(state, event);
     clickCallback(point.x, point.y, event);
   }
@@ -582,21 +595,41 @@ function transformedBBoxToBoardRect(bbox) {
 
 /** @param {HandState} state */
 function syncSelectionChrome(state) {
-  state.selectionOverlay.syncBoardRect(() => state.selectionRect);
+  state.selectionOverlay.syncBoardRect(() => {
+    const rect = state.selectionRect;
+    const notice = state.selectionLimitNotice;
+    if (rect && !notice.hidden) {
+      const scale = getCurrentScale(state);
+      const actionX = selectionActionButtonX(state, rect.x);
+      const actionY = selectionActionButtonY(rect, ACTION_BUTTON_SIZE, scale);
+      notice.style.left = `${(actionX - rect.x) * scale + ACTION_BUTTON_SIZE + ACTION_BUTTON_SPACING}px`;
+      notice.style.top = `${(actionY - rect.y) * scale}px`;
+    }
+    return rect;
+  });
+}
+
+/**
+ * @param {HandState} state
+ * @param {ToolRequiredCapability | null} requiredCapability
+ */
+function canUseSelectionAction(state, requiredCapability) {
+  return (
+    (requiredCapability === null || canEditSelection(state)) &&
+    boardStateGrantsCapability(state.Tools.permissions, requiredCapability)
+  );
 }
 
 /** @param {HandState} state */
 function showSelectionButtons(state) {
+  const canEdit = canEditSelection(state);
+  state.selectionLimitNotice.hidden =
+    !state.Tools.permissions.canEdit || canEdit;
   syncSelectionChrome(state);
   for (let i = 0; i < state.selectionButtons.length; i++) {
     const button = state.selectionButtons[i];
     if (!button) continue;
-    if (
-      !boardStateGrantsCapability(
-        state.Tools.permissions,
-        button.requiredCapability,
-      )
-    ) {
+    if (!canUseSelectionAction(state, button.requiredCapability)) {
       button.overlay.hide();
       continue;
     }
@@ -624,6 +657,7 @@ function hideSelectionButtons(state) {
 function hideSelectionUI(state) {
   hideSelectionButtons(state);
   state.selectionOverlay.hide();
+  state.selectionLimitNotice.hidden = true;
   state.selectionRect = null;
 }
 
@@ -1137,7 +1171,7 @@ function clickSelector(state, x, y, evt) {
     y >= state.selectionRect.y &&
     y <= state.selectionRect.y + state.selectionRect.height
   ) {
-    if (state.Tools.permissions.canEdit) {
+    if (canEditSelection(state)) {
       hideSelectionButtons(state);
       startMovingElements(state, x, y, evt);
     }
@@ -1156,7 +1190,7 @@ function clickSelector(state, x, y, evt) {
   }
   state.selectedEls = [parent];
   state.selectionRect = transformedBBoxToBoardRect(transformedBBox(parent));
-  if (state.Tools.permissions.canEdit) {
+  if (canEditSelection(state)) {
     startMovingElements(state, x, y, evt);
   } else {
     evt.preventDefault();
@@ -1350,7 +1384,7 @@ export function onquit(state) {
 export function onEditAccessChange(state) {
   if (!isSelectorActive(state)) return;
   if (state.selectorState === state.selectorStates.transform) {
-    if (!state.Tools.permissions.canEdit) clearSelection(state);
+    if (!canEditSelection(state)) clearSelection(state);
   } else if (state.selectedEls.length !== 0) {
     showSelectionButtons(state);
   }
