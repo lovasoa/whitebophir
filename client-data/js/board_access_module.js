@@ -17,6 +17,12 @@ export class AccessModule {
     return this.boardState.canEdit;
   }
 
+  get canUseRestrictedTools() {
+    return (
+      this.canEdit === true && this.boardState.canUseRestrictedTools !== false
+    );
+  }
+
   get canClear() {
     return this.boardState.canClear;
   }
@@ -45,8 +51,12 @@ export class AccessModule {
   applyBoardState(boardState) {
     const Tools = this.getTools();
     const couldEdit = this.canEdit;
+    const couldUseRestrictedTools = this.canUseRestrictedTools;
     this.boardState = boardState;
-    if (couldEdit !== this.canEdit) {
+    if (
+      couldEdit !== this.canEdit ||
+      couldUseRestrictedTools !== this.canUseRestrictedTools
+    ) {
       Tools.toolRegistry.current?.onEditAccessChange?.();
     }
     Tools.shell.syncBoardNotice(boardState);

@@ -286,8 +286,13 @@ function boardPermissionsForSocket(config, boardName, socket, moderation) {
     boardName,
     userInfo: { token: getSocketToken(socket), userSecret },
     hasOnlineModerator: () => hasOnlineModerator(boardName),
-    readModeration: () =>
-      (access ??= moderation.getAccess(boardName, userSecret, ip)),
+    readModeration: (withReputation) =>
+      (access ??= moderation.getAccess(
+        boardName,
+        userSecret,
+        ip,
+        withReputation,
+      )),
   });
   socket.boardPermissionContext = {
     boardName,

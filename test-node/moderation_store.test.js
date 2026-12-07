@@ -3,6 +3,7 @@ const { stat, writeFile } = require("node:fs/promises");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
 const test = require("node:test");
+const { UserGroup } = require("../client-data/js/moderation_groups.js");
 const {
   createModerationStore,
   openModerationStore,
@@ -40,7 +41,7 @@ test("the private moderation database retains exact decisions across reopen", as
         "delete",
       );
       assert.equal(db.prepare("PRAGMA synchronous").get()?.synchronous, 3);
-      assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 1);
+      assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 2);
       for (const table of ["bans", "temporary_moderator_grants"]) {
         const fingerprint = db
           .prepare(`SELECT cookie_fingerprint FROM ${table}`)
@@ -75,17 +76,22 @@ test("the private moderation database retains exact decisions across reopen", as
       );
       assert.deepEqual(store.listBans("other", now), []);
 
-      store.pruneExpired(6000);
+      store.pruneExpiredGrants(6000);
+      assert.deepEqual(store.listBans("board", 6000), []);
       assert.equal(
-        store.getAccess("board", first.userSecret, first.ip).banExpiresAt,
-        0,
+        db.prepare("SELECT COUNT(*) AS count FROM bans").get()?.count,
+        1,
+      );
+      assert.equal(
+        store.getAccess("board", first.userSecret, first.ip, true).reputation,
+        UserGroup.PREVIOUSLY_BANNED,
       );
       assert.equal(
         store.getAccess("board", second.userSecret, "")
           .temporaryModeratorExpiresAt,
         7000,
       );
-      store.pruneExpired(7000);
+      store.pruneExpiredGrants(7000);
       assert.equal(
         store.getAccess("board", second.userSecret, "")
           .temporaryModeratorExpiresAt,
@@ -126,6 +132,79 @@ test("revoking a ban preserves other decisions for the same cookie or IP", () =>
     assert.equal(store.revokeBan("board", laterCookieBan.id, 4000), false);
     assert.equal(store.revokeBan("board", newerIpBan.id, 4000), true);
     assert.deepEqual(store.listBans("board", 4000), []);
+    assert.equal(
+      store.getAccess("board", second.userSecret, "").banExpiresAt,
+      4000,
+    );
+  } finally {
+    store.close();
+  }
+});
+
+test("the schema upgrade preserves live bans and temporary grants", () => {
+  const db = new DatabaseSync(":memory:");
+  const original = createModerationStore(db);
+  original.addBan("board", first, 1000, 5000);
+  original.setTemporaryModerator("board", second.userSecret, 7000);
+  db.exec(`
+    DROP TABLE user_connections;
+    DROP INDEX bans_by_board_expiry;
+    CREATE INDEX bans_by_expiry ON bans (expires_at);
+    PRAGMA user_version = 1;
+  `);
+  const upgraded = createModerationStore(db);
+  try {
+    assert.equal(
+      upgraded.getAccess("board", first.userSecret, "", true).reputation,
+      UserGroup.PREVIOUSLY_BANNED,
+    );
+    assert.equal(upgraded.listBans("board", 5999)[0]?.expiresAt, 6000);
+    assert.equal(
+      upgraded.getAccess("board", second.userSecret, "")
+        .temporaryModeratorExpiresAt,
+      7000,
+    );
+  } finally {
+    upgraded.close();
+  }
+});
+
+test("only distinct connection dates since the last ban ended count toward reputation", () => {
+  const db = new DatabaseSync(":memory:");
+  const store = createModerationStore(db);
+  const day = 86_400_000;
+  const start = 10 * day;
+  const group = (secret = first.userSecret, board = "board") =>
+    store.getAccess(board, secret, first.ip, true).reputation;
+  const visit = (/** @type {number} */ at, secret = first.userSecret) =>
+    store.recordConnection("Board", secret, first.ip, at);
+  try {
+    for (let i = 0; i < 5; i++) {
+      assert.equal(visit(start + i * day), i === 4);
+      assert.equal(visit(start + i * day + 1000), false);
+    }
+    assert.equal(group(), UserGroup.SPROUT);
+    assert.equal(group(first.userSecret, "other"), UserGroup.NEW);
+    assert.equal(visit(start, ""), false);
+    const banStart = start + 4 * day + 2000;
+    store.addBan("board", first, banStart, day);
+    assert.equal(group(), UserGroup.PREVIOUSLY_BANNED);
+    assert.equal(group(second.userSecret), UserGroup.NEW);
+    assert.equal(visit(banStart + 1000), false);
+    assert.equal(visit(banStart + 1000, second.userSecret), false);
+    const ban = store.listBans("board", banStart)[0];
+    assert.ok(ban);
+    const revokedAt = banStart + 3000;
+    assert.equal(store.revokeBan("board", ban.id, revokedAt), true);
+    visit(revokedAt);
+    for (let i = 1; i < 4; i++) visit(revokedAt + i * day);
+    assert.equal(group(), UserGroup.PREVIOUSLY_BANNED);
+    assert.equal(visit(revokedAt + 4 * day), true);
+    assert.equal(group(), UserGroup.SPROUT);
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS count FROM user_connections").get()?.count,
+      9,
+    );
   } finally {
     store.close();
   }

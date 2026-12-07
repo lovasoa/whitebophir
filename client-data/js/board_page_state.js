@@ -68,8 +68,12 @@ export function normalizeBoardState(value) {
   return {
     readonly: state.readonly === true,
     canEdit,
+    ...(state.canUseRestrictedTools === false
+      ? { canUseRestrictedTools: false }
+      : {}),
     canClear: state.canClear === true,
     canBan: state.canBan === true,
+    ...(state.group === undefined ? {} : { group: state.group }),
     canUnban: state.canUnban === true,
     canGrantTemporaryModerator: state.canGrantTemporaryModerator === true,
     canReport: state.canReport !== false,

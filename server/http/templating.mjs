@@ -10,6 +10,10 @@ import {
   TOOLBAR_TOOLS,
 } from "../../client-data/tools/manifest.js";
 import { MODERATION_RULES } from "../../client-data/js/moderation_rules.js";
+import {
+  USER_GROUPS,
+  UserGroup,
+} from "../../client-data/js/moderation_groups.js";
 import { trustsForwardedHeaders } from "../socket/policy.mjs";
 import { createClientConfiguration } from "./client_configuration.mjs";
 import { startCompressedResponse } from "./compression.mjs";
@@ -571,6 +575,31 @@ class RulesTemplate extends Template {
       title: params.translations[rule.titleKey] || rule.titleKey,
       paragraphs: rule.bodyKeys.map((key) => params.translations[key] || key),
     }));
+    const formatNumber = new Intl.NumberFormat(params.language).format;
+    params.reputationGroups = Object.values(USER_GROUPS).flatMap((group) => {
+      if (!group.rulesKey) return [];
+      const { maxBanDurationMs } = group;
+      const description = (
+        params.translations[group.rulesKey] ??
+        TRANSLATIONS.en?.[group.rulesKey] ??
+        ""
+      )
+        .replace("{days}", formatNumber(group.activeDays))
+        .replace(
+          "{sproutDays}",
+          formatNumber(USER_GROUPS[UserGroup.SPROUT].activeDays),
+        )
+        .replace("{banMinutes}", formatNumber(maxBanDurationMs / 60_000))
+        .replace("{banHours}", formatNumber(maxBanDurationMs / 3_600_000))
+        .replace("{banDays}", formatNumber(maxBanDurationMs / 86_400_000));
+      return [
+        {
+          emoji: group.emoji,
+          label: params.translations[group.labelKey],
+          description,
+        },
+      ];
+    });
     return params;
   }
 }

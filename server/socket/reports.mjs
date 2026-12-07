@@ -1,6 +1,12 @@
 import observability from "../observability/index.mjs";
 import { privateInfoKind } from "../../client-data/tools/text/personal_information.js";
 import {
+  banDurationLimit,
+  reportAction,
+  USER_GROUPS,
+  UserGroup,
+} from "../../client-data/js/moderation_groups.js";
+import {
   MODERATION_DURATIONS,
   MODERATION_RULE_IDS,
 } from "../../client-data/js/moderation_rules.js";
@@ -14,9 +20,9 @@ import { boardPermissionsForSocket } from "./policy.mjs";
 const { logger, tracing } = observability;
 const MODERATION_DISCONNECT_CLOSE_TIMEOUT_MS = 150;
 
-/** @import { AppSocket, ModerationDisconnectPayload, ModerationDisconnectSource, ModerationStore, ModeratorReportUserPayload, ReportUserPayload, ServerConfig } from "../../types/server-runtime.d.ts" */
+/** @import { AppSocket, ModerationDisconnectPayload, ModerationDisconnectSource, ModerationStore, ReportUserPayload, ServerConfig } from "../../types/server-runtime.d.ts" */
 /** @import { UserReportedPayload } from "../../types/app-runtime.d.ts" */
-/** @typedef {{socketId: string, userId: string, name: string, ip: string, userSecret: string, userAgent: string, language: string}} BoardUser */
+/** @import { BoardUser } from "./presence.mjs" */
 /** @typedef {{board: string, reporter_socket: string, reported_socket: string, reporter_ip: string, reported_ip: string, reporter_user_agent: string, reported_user_agent: string, reporter_language: string, reported_language: string, reporter_name: string, reported_name: string, banned: boolean}} UserReportLog */
 /** @typedef {(socketId: string) => AppSocket | undefined} GetActiveSocket */
 /** @typedef {(socket: AppSocket) => void} CloseSocket */
@@ -107,12 +113,12 @@ function notifyBoardModeratorsOfReport(context, payload) {
     if (
       !socket ||
       !socket.rooms.has(context.boardName) ||
-      !boardPermissionsForSocket(
+      boardPermissionsForSocket(
         context.config,
         context.boardName,
         socket,
         context.moderation,
-      ).canBan()
+      ).group() !== UserGroup.MODERATOR
     ) {
       return;
     }
@@ -204,7 +210,8 @@ function handleReportUserMessage(context) {
     socket,
     moderation,
   );
-  const canModerate = permissions.canBan();
+  const actor = permissions.group();
+  const canModerate = USER_GROUPS[actor].maxBanDurationMs > 0;
   if (!permissions.canReport()) {
     ignoreReportedUser("blocked_reporter_ignored");
     return;
@@ -243,15 +250,15 @@ function handleReportUserMessage(context) {
     ignoreReportedUser("target_not_found");
     return;
   }
-  if (
-    boardPermissionsForSocket(
-      config,
-      boardName,
-      reportedSocket,
-      moderation,
-    ).canBan()
-  ) {
-    context.closeSocket(socket);
+  const target = boardPermissionsForSocket(
+    config,
+    boardName,
+    reportedSocket,
+    moderation,
+  ).group();
+  const action = reportAction(actor, target);
+  if (action === null) {
+    if (!canModerate) context.closeSocket(socket);
     ignoreReportedUser("protected_report_ignored");
     logger.warn("user.report_skipped_protected_target", {
       board: boardName,
@@ -263,20 +270,29 @@ function handleReportUserMessage(context) {
     return;
   }
 
-  const moderatorReport =
-    /** @type {ModeratorReportUserPayload | undefined} */ (
-      canModerate ? message : undefined
-    );
-  const banned = !!moderatorReport && moderatorReport.banDurationMs > 0;
+  const { banDurationMs, moderationRule } = message;
+  if (
+    banDurationMs !== undefined &&
+    banDurationMs > banDurationLimit(actor, !!reported.userSecret)
+  ) {
+    ignoreReportedUser("ban_duration_exceeded");
+    return;
+  }
+  const banned = banDurationMs !== undefined && banDurationMs > 0;
   if (banned) {
     moderation.addBan(
       boardName,
-      { ...reported, moderationRule: moderatorReport.moderationRule },
+      {
+        name: reported.name,
+        userSecret: reported.userSecret,
+        ip: actor === UserGroup.MODERATOR ? reported.ip : "",
+        moderationRule,
+      },
       context.now,
-      moderatorReport.banDurationMs,
+      banDurationMs,
     );
   }
-  if (!moderatorReport) {
+  if (action === "report") {
     tracing.setActiveSpanAttributes({
       "wbo.board.result": "reported",
       "user.name": reporter.name,
@@ -286,8 +302,7 @@ function handleReportUserMessage(context) {
   lastUserReportLog = buildUserReportLog(boardName, reporter, reported, banned);
   logger.warn("user.reported", lastUserReportLog);
 
-  if (moderatorReport) {
-    const { banDurationMs, moderationRule } = moderatorReport;
+  if (banDurationMs !== undefined) {
     if (banned) context.onBansChanged();
     notifyModerationDisconnectThenClose(reportedSocket, context.closeSocket, {
       banDurationMs,
@@ -301,8 +316,8 @@ function handleReportUserMessage(context) {
     reporterName: reporter.name,
     reportedName: reported.name,
   });
-  // Disconnect the reporter too to prevent abuse.
-  context.closeSocket(socket);
+  // Unestablished reporters also disconnect to discourage drive-by reports.
+  if (actor < UserGroup.SPROUT) context.closeSocket(socket);
   const targetSocket = context.getActiveSocket(reported.socketId);
   if (targetSocket && targetSocket !== socket) {
     notifyModerationDisconnectThenClose(targetSocket, context.closeSocket, {

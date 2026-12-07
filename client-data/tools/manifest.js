@@ -4,7 +4,7 @@ import { MutationType } from "../js/mutation_type.js";
 /** @typedef {import("../../types/app-runtime").BoardCapability} BoardCapability */
 /** @typedef {import("../../types/app-runtime").BoardCapabilityFlag} BoardCapabilityFlag */
 /** @typedef {import("../../types/app-runtime").ToolRequiredCapability} ToolRequiredCapability */
-/** @typedef {Partial<Pick<AppBoardState, "canEdit" | "canClear" | "canWrite">>} CapabilityBoardState */
+/** @typedef {Partial<Pick<AppBoardState, "canEdit" | "canUseRestrictedTools" | "canClear" | "canWrite">>} CapabilityBoardState */
 
 /**
  * @typedef {{
@@ -38,6 +38,7 @@ export const BOARD_CAPABILITY = Object.freeze(
   /** @type {const} */ ({
     OPEN: "openBoard",
     EDIT: "editBoard",
+    RESTRICTED_TOOLS: "useRestrictedTools",
     CLEAR: "clearBoard",
   }),
 );
@@ -47,6 +48,7 @@ export const BOARD_CAPABILITY_FLAG_BY_CAPABILITY =
     Object.freeze({
       [BOARD_CAPABILITY.OPEN]: "canOpen",
       [BOARD_CAPABILITY.EDIT]: "canEdit",
+      [BOARD_CAPABILITY.RESTRICTED_TOOLS]: "canUseRestrictedTools",
       [BOARD_CAPABILITY.CLEAR]: "canClear",
     })
   );
@@ -77,13 +79,20 @@ export const TOOL_CODE_BY_ID = Object.freeze(
  */
 export function boardStateGrantsCapability(boardState, capability) {
   if (!capability) return true;
-  if (!boardState) return capability === BOARD_CAPABILITY.EDIT;
+  if (!boardState) return capability !== BOARD_CAPABILITY.CLEAR;
   const capabilityFlag = BOARD_CAPABILITY_FLAG_BY_CAPABILITY[capability];
-  if (capabilityFlag === "canEdit") {
-    return boardState?.canEdit === true || boardState?.canWrite === true;
+  if (
+    capabilityFlag === "canEdit" ||
+    capabilityFlag === "canUseRestrictedTools"
+  ) {
+    const canEdit = boardState.canEdit === true || boardState.canWrite === true;
+    return (
+      canEdit &&
+      (capabilityFlag === "canEdit" ||
+        boardState.canUseRestrictedTools !== false)
+    );
   }
-  if (capabilityFlag === "canClear") return boardState?.canClear === true;
-  return false;
+  return boardState.canClear === true;
 }
 
 /**
@@ -224,7 +233,7 @@ export const TOOL_MANIFEST = Object.freeze([
   defineTool({
     toolId: "text",
     id: TOOL_CODE_BY_ID.text,
-    requiredCapability: BOARD_CAPABILITY.EDIT,
+    requiredCapability: BOARD_CAPABILITY.RESTRICTED_TOOLS,
     drawsOnBoard: true,
     payloadKind: "text",
     storedTagName: "text",
@@ -249,7 +258,7 @@ export const TOOL_MANIFEST = Object.freeze([
   defineTool({
     toolId: "eraser",
     id: TOOL_CODE_BY_ID.eraser,
-    requiredCapability: BOARD_CAPABILITY.EDIT,
+    requiredCapability: BOARD_CAPABILITY.RESTRICTED_TOOLS,
     liveMessageFields: {
       [MutationType.DELETE]: { id: "id" },
     },

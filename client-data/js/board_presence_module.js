@@ -6,6 +6,13 @@ import { getMessageActivityPoint } from "./message_activity_point.js";
 import MessageCommon from "./message_common.js";
 import { LIMITS } from "./message_limits.js";
 import {
+  banDurationLimit,
+  groupForUser,
+  reportAction,
+  USER_GROUPS,
+  UserGroup,
+} from "./moderation_groups.js";
+import {
   getModerationRule,
   MODERATION_DURATION_OPTIONS,
   MODERATION_RULES,
@@ -19,7 +26,7 @@ const connectedUserRowTemplate = createUiTemplate(`
     <span class="connected-user-visual"></span>
     <div class="connected-user-main">
       <a class="connected-user-main-link">
-        <div class="connected-user-name"><bdi class="connected-user-name-text" dir="auto"></bdi></div>
+        <div class="connected-user-name"><bdi class="connected-user-name-text" dir="auto"><span class="connected-user-friend-marker"></span><span class="connected-user-reputation"></span><span class="connected-user-label"></span></bdi></div>
         <span class="connected-user-meta"><span class="connected-user-time"></span></span>
       </a>
     </div>
@@ -58,7 +65,7 @@ const activeBanRowTemplate = createUiTemplate(`
 /** @typedef {{
  * element: HTMLLIElement, link: HTMLAnchorElement,
  * toolIcon: SVGSVGElement, toolBadge: HTMLSpanElement,
- * name: HTMLElement, friend: HTMLButtonElement,
+ * name: HTMLElement, friend: HTMLButtonElement, friendMarker: HTMLElement, reputation: HTMLElement,
  * meta: HTMLElement, joinedTime: HTMLElement, report: HTMLButtonElement,
  * }} ConnectedUserRow */
 /** @typedef {"minute" | "hour" | "day"} ConnectedUserDurationUnit */
@@ -240,6 +247,8 @@ export class PresenceModule {
       }),
     );
     this.syncFriendStates();
+    if (previous && groupForUser(previous) !== groupForUser(user))
+      this.getTools().toolRegistry.notifyPresenceDisplayChange();
     this.schedulePresenceRender();
   }
 
@@ -532,9 +541,11 @@ const DURATION_UNIT_MS = {
   hour: 60 * 60 * 1000,
   day: 24 * 60 * 60 * 1000,
 };
-/** @param {AppToolsState} Tools */
-function getModerationDurationOptions(Tools) {
-  return MODERATION_DURATION_OPTIONS.map((option) => ({
+/** @param {AppToolsState} Tools @param {number} [maxDuration] */
+function getModerationDurationOptions(Tools, maxDuration = Infinity) {
+  return MODERATION_DURATION_OPTIONS.filter(
+    ({ durationMs }) => durationMs <= maxDuration,
+  ).map((option) => ({
     label:
       "labelKey" in option
         ? Tools.i18n.t(option.labelKey)
@@ -650,10 +661,8 @@ function schedulePresenceStaleTick(presence) {
  * @returns {string}
  */
 export function getConnectedUserDisplayName(user) {
-  const markers = [];
-  if (user.friend === true) markers.push("\u2764\uFE0F");
-  if (user.canBan === true) markers.push("\u{1F338}");
-  return markers.length > 0 ? `${markers.join(" ")} ${user.name}` : user.name;
+  const { emoji } = USER_GROUPS[groupForUser(user)];
+  return `${user.friend ? "❤️ " : ""}${emoji ? `${emoji} ` : ""}${user.name}`;
 }
 
 /**
@@ -765,14 +774,12 @@ function getConnectedUserFocusHash(Tools, user) {
 
 /**
  * @param {AppToolsState} Tools
- * @param {string} name
- * @returns {string}
+ * @param {ConnectedUser} user
  */
-function getReportActionLabel(Tools, name) {
-  return Tools.i18n.format(
-    Tools.access.canBan === true ? "ban_user" : "report_user",
-    { name },
-  );
+function reportActionForUser(Tools, user) {
+  return Tools.access.canReport
+    ? reportAction(groupForUser(Tools.access.boardState), groupForUser(user))
+    : null;
 }
 
 /** @returns {boolean} */
@@ -812,6 +819,8 @@ function updateConnectedUserRow(Tools, view, user) {
     toolIcon,
     toolBadge,
     name,
+    friendMarker,
+    reputation,
     friend,
     meta,
     joinedTime,
@@ -867,8 +876,15 @@ function updateConnectedUserRow(Tools, view, user) {
     toolBadge.style.removeProperty("--pulse-ms");
   }
 
-  const displayName = getConnectedUserDisplayName(user);
-  if (name.textContent !== displayName) name.textContent = displayName;
+  const { emoji, labelKey } = USER_GROUPS[groupForUser(user)];
+  const mark = emoji ? `${emoji} ` : "";
+  if (reputation.textContent !== mark) {
+    reputation.textContent = mark;
+    reputation.title = emoji ? Tools.i18n.t(labelKey) : "";
+  }
+  if (name.textContent !== user.name) name.textContent = user.name;
+  const heart = user.friend ? "❤️ " : "";
+  if (friendMarker.textContent !== heart) friendMarker.textContent = heart;
 
   const currentIdentityUser = isCurrentIdentityUser(
     Tools,
@@ -909,17 +925,17 @@ function updateConnectedUserRow(Tools, view, user) {
     meta.appendChild(joinedTime);
   }
 
+  const action = reportActionForUser(Tools, user);
   const reportLabel = user.reported
     ? Tools.i18n.t(user.reportBanned ? "ban_applied" : "report_sent")
-    : getReportActionLabel(Tools, user.name);
+    : Tools.i18n.format(action === "moderate" ? "ban_user" : "report_user", {
+        name: user.name,
+      });
   report.title = reportLabel;
   report.setAttribute("aria-label", reportLabel);
   report.hidden = user.reported
     ? false
-    : Tools.access.canReport === false ||
-      currentIdentityUser ||
-      user.canBan === true ||
-      !!user.disconnectedAt;
+    : action === null || currentIdentityUser || !!user.disconnectedAt;
   report.disabled =
     currentIdentityUser || !!user.reported || !!user.reportPending;
   report.classList.toggle("connected-user-report-latched", !!user.reported);
@@ -933,8 +949,8 @@ function updateConnectedUserRow(Tools, view, user) {
 function showConnectedUserManagementDialog(Tools, presence, user) {
   const socket = Tools.connection.socket;
   if (!socket) return;
-  const activeGrant =
-    user.canBan === true && user.canGrantTemporaryModerator !== true;
+  const isModerator = groupForUser(user) === UserGroup.MODERATOR;
+  const activeGrant = isModerator && user.canGrantTemporaryModerator !== true;
   /** @type {{label: string, value: string | number}[]} */
   const actionChoices = [
     {
@@ -955,7 +971,7 @@ function showConnectedUserManagementDialog(Tools, presence, user) {
       }),
       value: 0,
     });
-  } else if (user.canBan !== true) {
+  } else if (!isModerator) {
     sections.push({
       id: "duration",
       label: Tools.i18n.t("make_temporary_moderator"),
@@ -1008,7 +1024,9 @@ function createConnectedUserRow(getTools, presence) {
     link: row.querySelector("a"),
     toolIcon,
     toolBadge,
-    name: row.querySelector("bdi"),
+    name: row.querySelector(".connected-user-label"),
+    friendMarker: row.querySelector(".connected-user-friend-marker"),
+    reputation: row.querySelector(".connected-user-reputation"),
     friend: row.querySelector(".connected-user-friend"),
     meta: row.querySelector(".connected-user-meta"),
     joinedTime: row.querySelector(".connected-user-time"),
@@ -1043,14 +1061,15 @@ function createConnectedUserRow(getTools, presence) {
     const connectedUser = presence.users.get(row.dataset.socketId);
     if (
       !connectedUser ||
-      Tools.access.canReport === false ||
-      connectedUser.canBan === true ||
       isCurrentIdentityUser(Tools, presence.users, connectedUser) ||
+      connectedUser.disconnectedAt ||
       connectedUser.reported === true ||
       connectedUser.reportPending === true
     ) {
       return;
     }
+    const action = reportActionForUser(Tools, connectedUser);
+    if (action === null) return;
     const updateReportRow = () => {
       if (row.dataset.socketId === connectedUser.socketId)
         updateConnectedUserRow(getTools(), view, connectedUser);
@@ -1073,7 +1092,11 @@ function createConnectedUserRow(getTools, presence) {
           : { socketId: connectedUser.socketId };
       socket.emit(SocketEvents.REPORT_USER, payload);
     };
-    if (Tools.access.canBan === true) {
+    if (action === "moderate") {
+      const maxDuration = banDurationLimit(
+        groupForUser(Tools.access.boardState),
+        connectedUser.hasIdentity !== false,
+      );
       connectedUser.reportPending = true;
       updateReportRow();
       void Tools.ui
@@ -1088,11 +1111,13 @@ function createConnectedUserRow(getTools, presence) {
               label: Tools.i18n.t("moderation_action_duration"),
               layout: "segmented",
               initialValue: 0,
-              choices: getModerationDurationOptions(Tools).map((duration) => ({
-                label: duration.label,
-                value: duration.durationMs,
-                variant: duration.variant,
-              })),
+              choices: getModerationDurationOptions(Tools, maxDuration).map(
+                (duration) => ({
+                  label: duration.label,
+                  value: duration.durationMs,
+                  variant: duration.variant,
+                }),
+              ),
             },
             {
               id: "rule",

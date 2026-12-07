@@ -1,4 +1,5 @@
 import * as socketIO from "socket.io";
+import { UserGroup } from "../../client-data/js/moderation_groups.js";
 import { SocketEvents } from "../../client-data/js/socket_events.js";
 import { requiresOnlineModerator } from "../auth/board_capabilities.mjs";
 import { BoardData } from "../board/data.mjs";
@@ -336,16 +337,18 @@ function clearBoardGrantExpiryTimer(boardName) {
 }
 
 /** @param {BoardData} board @param {ServerConfig} config
- * @param {ModerationStore} moderation @param {boolean} [moderationChanged]
+ * @param {ModerationStore} moderation
+ * @param {{moderationChanged?: boolean, userSecret?: string}} [options]
  */
 function refreshBoardAccess(
   board,
   config,
   moderation,
-  moderationChanged = false,
+  { moderationChanged = false, userSecret } = {},
 ) {
   const members = [];
   for (const user of getBoardUserMap(board.name).values()) {
+    if (userSecret !== undefined && user.userSecret !== userSecret) continue;
     const socket = activeSockets.get(user.socketId);
     if (!socket || !socket.rooms.has(board.name)) continue;
     if (moderationChanged)
@@ -621,7 +624,6 @@ async function bootstrapSocketBoard(socket, replay, config, moderation) {
         socket,
         moderation,
       );
-      const boardState = permissions.boardState(board);
       const wasJoined = board.users.has(socket.id);
       board.users.add(socket.id);
       if (!wasJoined || !getBoardUserMap(boardName).has(socket.id)) {
@@ -630,6 +632,7 @@ async function bootstrapSocketBoard(socket, replay, config, moderation) {
           socket.id,
           permissions.moderatorExpiresAt(),
         );
+        const boardState = permissions.boardState(board);
         const user = ensureBoardUser(
           socket,
           boardName,
@@ -658,7 +661,7 @@ async function bootstrapSocketBoard(socket, replay, config, moderation) {
           "wbo.socket.replay.count": replayCount,
         });
       }
-      if (boardState.canBan)
+      if (permissions.group() === UserGroup.MODERATOR)
         moderatorPresenceChanged(board, config, moderation);
       socket.emit(SocketEvents.BOARDSTATE, permissions.boardState(board));
       syncedPersistentSockets.delete(socket.id);
@@ -716,12 +719,34 @@ async function handleSocketConnection(socket, config, moderation) {
     socket.disconnect(true);
     return;
   }
+  if (requiresOnlineModerator(config, boardName)) {
+    const userSecret = getSocketUserSecret(socket);
+    let promoted;
+    try {
+      promoted = moderation.recordConnection(
+        boardName,
+        userSecret,
+        resolveClientIp(socket, boardName, config),
+        Date.now(),
+      );
+    } catch (error) {
+      logger.error("reputation.connection_failed", { board: boardName, error });
+      socket.disconnect(true);
+      return;
+    }
+    socket.boardPermissionContext?.invalidateModeration();
+    if (promoted)
+      refreshBoardAccess(board, config, moderation, {
+        moderationChanged: true,
+        userSecret,
+      });
+  }
   activeSockets.set(socket.id, socket);
   updateActiveSocketConnectionsGauge();
   metrics.recordSocketConnection("connected");
 
   function publishBansChanged() {
-    refreshBoardAccess(board, config, moderation, true);
+    refreshBoardAccess(board, config, moderation, { moderationChanged: true });
     emitBoardBans(board, config, moderation);
   }
 
@@ -907,7 +932,9 @@ async function handleSocketConnection(socket, config, moderation) {
         now: Date.now(),
         getActiveSocket,
         refreshAccess: () =>
-          refreshBoardAccess(board, config, moderation, true),
+          refreshBoardAccess(board, config, moderation, {
+            moderationChanged: true,
+          }),
       });
     },
   );
@@ -922,7 +949,9 @@ async function handleSocketConnection(socket, config, moderation) {
       updateActiveSocketConnectionsGauge();
       metrics.recordSocketConnection("disconnected");
       // Remove coverage synchronously, before waiting for the loaded board.
-      const wasModerator = getBoardUserMap(boardName).get(socket.id)?.canBan;
+      const wasModerator =
+        getBoardUserMap(boardName).get(socket.id)?.group ===
+        UserGroup.MODERATOR;
       removeBoardUser(socket, boardName);
       await Promise.all(
         [...socket.rooms].map(

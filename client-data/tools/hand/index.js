@@ -36,10 +36,11 @@ import { createUiIcon, setUiIconUrl } from "../../js/ui_icon.js";
 import { transformedBBox } from "../../js/intersect.js";
 import MessageCommon from "../../js/message_common.js";
 import { MutationType } from "../../js/message_tool_metadata.js";
+import { BOARD_CAPABILITY, boardStateGrantsCapability } from "../manifest.js";
 import { TOOL_CODE_BY_ID } from "../tool-order.js";
 import { deleteBoardElementById } from "../eraser/index.js";
 
-/** @import { ToolBootContext, ToolRuntimeModules } from "../../../types/app-runtime" */
+/** @import { ToolBootContext, ToolRequiredCapability, ToolRuntimeModules } from "../../../types/app-runtime" */
 /** @typedef {{a:number, b:number, c:number, d:number, e:number, f:number}} TransformState */
 /** @typedef {ReturnType<typeof createUpdateChildMessage>} HandUpdateChildMessage */
 /** @typedef {ReturnType<typeof createDeleteChildMessage>} HandDeleteChildMessage */
@@ -55,8 +56,8 @@ import { deleteBoardElementById } from "../eraser/index.js";
 /** @typedef {{type?: unknown, id?: unknown, transform?: unknown, newid?: unknown, _children?: unknown}} HandMessageCandidate */
 /** @typedef {{x: number, y: number, width: number, height: number}} BoardRect */
 /** @typedef {ReturnType<typeof createBoardHtmlOverlay>} BoardHtmlOverlay */
-/** @typedef {{ overlay: BoardHtmlOverlay, origWidth: number, origHeight: number, requiresEdit: boolean, drawCallback: (button: SelectionButton, rect: BoardRect, scale:number) => BoardRect }} SelectionButton */
-/** @typedef {{ label?: string, requiresEdit?: boolean }} SelectionButtonOptions */
+/** @typedef {{ overlay: BoardHtmlOverlay, origWidth: number, origHeight: number, requiredCapability: ToolRequiredCapability | null, drawCallback: (button: SelectionButton, rect: BoardRect, scale:number) => BoardRect }} SelectionButton */
+/** @typedef {{ label?: string, requiredCapability?: ToolRequiredCapability | null }} SelectionButtonOptions */
 /** @typedef {{x: number, y: number}} HandPointSelection */
 /** @typedef {BoardRect} HandScaleSelection */
 /** @typedef {{pan: true}} HandPanSelection */
@@ -290,9 +291,15 @@ function createActionButton(state, name, icon, index, onClick, options) {
     (me, rect, scale) => ({
       x:
         selectionActionButtonX(state, rect.x) +
-        (options?.requiresEdit === false && !state.Tools.permissions.canEdit
+        (options?.requiredCapability === null &&
+        !state.Tools.permissions.canEdit
           ? 0
-          : (index * (me.origWidth + 2)) / scale),
+          : ((index -
+              (state.Tools.permissions.canUseRestrictedTools === false
+                ? 1
+                : 0)) *
+              (me.origWidth + 2)) /
+            scale),
       y: selectionActionButtonY(rect, me.origHeight, scale),
       width: me.origWidth / scale,
       height: me.origHeight / scale,
@@ -315,8 +322,13 @@ function createState(Tools, assetUrl) {
     element: state.selectionChrome,
   });
   state.selectionButtons = [
-    createActionButton(state, "delete", "delete", 0, () =>
-      deleteSelection(state),
+    createActionButton(
+      state,
+      "delete",
+      "delete",
+      0,
+      () => deleteSelection(state),
+      { requiredCapability: BOARD_CAPABILITY.RESTRICTED_TOOLS },
     ),
     createActionButton(state, "duplicate", "duplicate", 1, () =>
       duplicateSelection(state),
@@ -343,7 +355,7 @@ function createState(Tools, assetUrl) {
       "../download/icon",
       2,
       () => downloadBoardSvg(state.Tools, state.selectedEls),
-      { label: Tools.i18n.t("download"), requiresEdit: false },
+      { label: Tools.i18n.t("download"), requiredCapability: null },
     ),
   ];
   state.blockedSelectionButtons.forEach((buttonIndex) => {
@@ -382,7 +394,13 @@ function getParentMathematics(el) {
 
 /** @param {HandState} state */
 function deleteSelection(state) {
-  if (!state.Tools.permissions.canEdit || state.selectedEls.length === 0)
+  if (
+    !boardStateGrantsCapability(
+      state.Tools.permissions,
+      BOARD_CAPABILITY.RESTRICTED_TOOLS,
+    ) ||
+    state.selectedEls.length === 0
+  )
     return;
   /** @type {HandDeleteChildMessage[]} */
   const msgs = state.selectedEls.map((el) => createDeleteChildMessage(el.id));
@@ -475,7 +493,7 @@ function createButton(
   height,
   drawCallback,
   clickCallback,
-  { label, requiresEdit = true } = {},
+  { label, requiredCapability = BOARD_CAPABILITY.EDIT } = {},
 ) {
   const element = document.createElement("button");
   element.id = `selectionButton-${name}`;
@@ -497,13 +515,16 @@ function createButton(
     }),
     origWidth: width,
     origHeight: height,
-    requiresEdit,
+    requiredCapability,
     drawCallback,
   };
 
   /** @param {MouseEvent | TouchEvent} event */
   function runAction(event) {
-    if (requiresEdit && !state.Tools.permissions.canEdit) return;
+    if (
+      !boardStateGrantsCapability(state.Tools.permissions, requiredCapability)
+    )
+      return;
     const point = eventBoardPoint(state, event);
     clickCallback(point.x, point.y, event);
   }
@@ -567,11 +588,15 @@ function syncSelectionChrome(state) {
 /** @param {HandState} state */
 function showSelectionButtons(state) {
   syncSelectionChrome(state);
-  const canEdit = state.Tools.permissions.canEdit;
   for (let i = 0; i < state.selectionButtons.length; i++) {
     const button = state.selectionButtons[i];
     if (!button) continue;
-    if (button.requiresEdit && !canEdit) {
+    if (
+      !boardStateGrantsCapability(
+        state.Tools.permissions,
+        button.requiredCapability,
+      )
+    ) {
       button.overlay.hide();
       continue;
     }

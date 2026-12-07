@@ -44,8 +44,10 @@ function parseIfNoneMatch(value) {
  */
 function matchesIfNoneMatch(ifNoneMatch, etag) {
   if (ifNoneMatch === undefined) return false;
-  const values = parseIfNoneMatch(ifNoneMatch);
-  return values.includes("*") || values.includes(etag);
+  const tag = etag.replace(/^W\//, "");
+  return parseIfNoneMatch(ifNoneMatch).some(
+    (candidate) => candidate === "*" || candidate.replace(/^W\//, "") === tag,
+  );
 }
 
 /**
@@ -55,31 +57,6 @@ function matchesIfNoneMatch(ifNoneMatch, etag) {
  */
 function boardPageETag(seq, revision = "") {
   return `W/"wbo-seq-${Number(seq) || 0}${revision ? `-${revision}` : ""}"`;
-}
-
-/**
- * @param {string} value
- * @param {string} revision
- * @returns {number | null}
- */
-function parseBoardPageETag(value, revision) {
-  const match = /^(?:W\/)?"wbo-seq-(\d+)-([a-f0-9]{16})"$/.exec(value);
-  if (!match?.[1] || match[2] !== revision) return null;
-  const seq = Number(match[1]);
-  return Number.isSafeInteger(seq) && seq >= 0 ? seq : null;
-}
-
-/**
- * Only current-shell validators can use the loaded board's sequence fast path.
- *
- * @param {string | string[] | undefined} value
- * @param {string} revision
- * @returns {number[]}
- */
-function parseBoardPageETagCandidates(value, revision) {
-  return parseIfNoneMatch(value)
-    .map((candidate) => parseBoardPageETag(candidate, revision))
-    .filter((seq) => seq !== null);
 }
 
 /**
@@ -246,11 +223,12 @@ function boardPermissionsForRequest(ctx, boardName) {
     boardName,
     userInfo: { token: ctx.url.searchParams.get("token"), userSecret },
     hasOnlineModerator: () => hasOnlineModerator(boardName),
-    readModeration: () =>
+    readModeration: (withReputation) =>
       (access ??= moderation.getAccess(
         boardName,
         userSecret,
         resolveRequestClientIpSafe(config, ctx.request),
+        withReputation,
       )),
   });
 }
@@ -264,7 +242,6 @@ export {
   ensureBoardUserSecretCookie,
   matchesIfNoneMatch,
   openBoardBaselineStream,
-  parseBoardPageETagCandidates,
   pinServedBoardBaseline,
   requireBoardDocumentNames,
   requireBoardPathName,

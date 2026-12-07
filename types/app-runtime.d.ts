@@ -25,15 +25,26 @@ type SocketEventMap = typeof SocketEvents;
 export type ToolCode = ToolCodeMap[keyof ToolCodeMap];
 export type MessageType = MutationTypeMap[keyof MutationTypeMap];
 export type SocketEventName = SocketEventMap[keyof SocketEventMap];
-export type BoardCapability = "openBoard" | "editBoard" | "clearBoard";
+export type BoardCapability =
+  | "openBoard"
+  | "editBoard"
+  | "useRestrictedTools"
+  | "clearBoard";
 export type ToolRequiredCapability = Exclude<BoardCapability, "openBoard">;
-export type BoardCapabilityFlag = "canOpen" | "canEdit" | "canClear";
+export type BoardCapabilityFlag =
+  | "canOpen"
+  | "canEdit"
+  | "canUseRestrictedTools"
+  | "canClear";
 
 export type BoardCapabilities = {
   canOpen: boolean;
   canEdit: boolean;
+  canUseRestrictedTools: boolean;
   canClear: boolean;
 };
+
+type ModerationGroup = import("../client-data/js/moderation_groups.js").Group;
 
 export type MessageMetadata = {
   seq?: number;
@@ -300,8 +311,10 @@ export type MountedToolRegistry = ToolNameMap<MountedAppTool>;
 export type AppBoardState = {
   readonly: boolean;
   canEdit?: boolean;
+  canUseRestrictedTools?: boolean;
   canClear?: boolean;
   canBan?: boolean;
+  group?: ModerationGroup;
   canUnban?: boolean;
   canGrantTemporaryModerator?: boolean;
   canReport?: boolean;
@@ -335,6 +348,8 @@ export type ConnectedUser = {
   canEdit?: boolean;
   canClear?: boolean;
   canBan?: boolean;
+  group?: ModerationGroup;
+  hasIdentity?: boolean;
   canGrantTemporaryModerator?: boolean;
   position: {
     x: number;
@@ -828,7 +843,10 @@ export type ToolRuntimeModules = {
   ids: AppIdModule;
   connection: AppConnectionModule;
   presence: AppPresenceModule;
-  permissions: Pick<AppAccessModule, "canEdit" | "canClear" | "canWrite">;
+  permissions: Pick<
+    AppAccessModule,
+    "canEdit" | "canUseRestrictedTools" | "canClear" | "canWrite"
+  >;
 };
 
 /** Runtime root composed only of documented modules. */

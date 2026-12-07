@@ -4,8 +4,15 @@ const jsonwebtoken = require("jsonwebtoken");
 const { createSocketScenario } = require("./test_helpers.js");
 const { parseBoardNamesEnv } = require("../server/configuration/helpers.mjs");
 const { MutationType } = require("../client-data/js/mutation_type.js");
+const { UserGroup } = require("../client-data/js/moderation_groups.js");
 const {
-  TOOL_BY_ID: { cursor: Cursor, hand: Hand, rectangle: Rectangle, text: Text },
+  TOOL_BY_ID: {
+    cursor: Cursor,
+    eraser: Eraser,
+    hand: Hand,
+    rectangle: Rectangle,
+    text: Text,
+  },
 } = require("../client-data/tools/manifest.js");
 const {
   getBoardUser,
@@ -110,6 +117,96 @@ test("last moderator departure blocks persistent writes, not cursors or other bo
       assert.equal(boardState(other).canEdit, true);
       assert.equal(boardState(other).moderationUnavailable, undefined);
       assert.equal(hasOnlineModerator("other"), false);
+    },
+  );
+});
+
+test("a connection promotes all identity tabs and restricts text and deletes while moderators are away", async (t) => {
+  const memberSecret = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+  const member = { headers: { cookie: `wbo-user-secret-v1=${memberSecret}` } };
+  const day = 86_400_000;
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  await createSocketScenario(
+    { boardName, config },
+    async ({ connect, invoke, getLoadedBoard, moderation }) => {
+      for (let daysAgo = 3; daysAgo > 0; daysAgo--)
+        moderation.recordConnection(
+          boardName,
+          memberSecret,
+          "",
+          now - daysAgo * day,
+        );
+
+      const tab = await connect({ id: "first-tab", ...member });
+      assert.equal(boardState(tab).group, UserGroup.NEW);
+      assert.equal(boardState(tab).canEdit, false);
+      now += day;
+      const promoted = await connect({ id: "second-tab", ...member });
+      for (const socket of [tab, promoted]) {
+        assert.equal(boardState(socket).group, UserGroup.SPROUT);
+        assert.equal(boardState(socket).canEdit, true);
+        assert.equal(boardState(socket).canUseRestrictedTools, false);
+      }
+
+      const board = await getLoadedBoard(boardName);
+      const text = {
+        tool: Text.id,
+        type: MutationType.CREATE,
+        id: "text",
+        color: "#112233",
+        size: 10,
+        x: 10,
+        y: 10,
+      };
+      await invoke(tab, "broadcast", {
+        ...text,
+        tool: Rectangle.id,
+        id: "shape",
+        x2: 30,
+        y2: 30,
+      });
+      const erased = {
+        tool: Eraser.id,
+        type: MutationType.DELETE,
+        id: "shape",
+      };
+      const handDelete = {
+        tool: Hand.id,
+        _children: [
+          { type: MutationType.COPY, id: "shape", newid: "copy" },
+          { type: MutationType.DELETE, id: "shape" },
+        ],
+      };
+      for (const message of [text, erased, handDelete]) {
+        await invoke(tab, "broadcast", message);
+        assert.equal(tab.emitted.slice(-1)[0]?.event, "mutation_rejected");
+      }
+      assert.equal(board.getSeq(), 1);
+      assert.ok(board.board.shape);
+      assert.equal(board.board.copy, undefined);
+
+      const mod = await connect({ id: "moderator", ...moderator });
+      assert.equal(boardState(tab).canUseRestrictedTools, undefined);
+      await invoke(tab, "broadcast", text);
+      assert.ok(board.board.text);
+      await invoke(mod, "disconnecting", "transport close");
+      assert.equal(boardState(tab).canUseRestrictedTools, false);
+
+      for (let i = 0; i < 4; i++) {
+        now += day;
+        moderation.recordConnection(boardName, memberSecret, "", now);
+      }
+      now += day;
+      const regular = await connect({ id: "regular", ...member });
+      assert.equal(boardState(regular).group, UserGroup.REGULAR);
+      assert.equal(boardState(tab).canBan, true);
+      assert.equal(boardState(tab).canClear, false);
+      assert.equal(hasOnlineModerator(boardName), false);
+      await invoke(tab, "broadcast", { ...text, id: "another-text" });
+      assert.ok(board.board["another-text"]);
+      await invoke(tab, "broadcast", erased);
+      assert.equal(board.board.shape, undefined);
     },
   );
 });

@@ -5,6 +5,7 @@ import {
   extractMessageSize,
 } from "../../client-data/js/message_shape.js";
 import { getToolId } from "../../client-data/js/message_tool_metadata.js";
+import { groupForUser } from "../../client-data/js/moderation_groups.js";
 import { SocketEvents } from "../../client-data/js/socket_events.js";
 import { TOOL_CODE_BY_ID } from "../../client-data/tools/manifest.js";
 import { buildPronounceableName } from "../shared/pronounceable_name.mjs";
@@ -15,9 +16,11 @@ import {
 } from "./request.mjs";
 
 /** @import { AppSocket, ConnectedUserPayload, NormalizedMessageData, ServerConfig } from "../../types/server-runtime.d.ts" */
-/** @typedef {{socketId: string, userId: string, userSecret: string, name: string, ip: string, userAgent: string, language: string, color: string, size: number, lastTool: string, lastSeen: number, joinedAt: number, position: {x: number, y: number}, canEdit: boolean, canClear: boolean, canBan: boolean, canGrantTemporaryModerator: boolean}} BoardUser */
+/** @import { AppBoardState } from "../../types/app-runtime.d.ts" */
+/** @import { Group } from "../../client-data/js/moderation_groups.js" */
+/** @typedef {{socketId: string, userId: string, userSecret: string, name: string, ip: string, userAgent: string, language: string, color: string, size: number, lastTool: string, lastSeen: number, joinedAt: number, position: {x: number, y: number}, canEdit: boolean, canClear: boolean, canBan: boolean, group: Group, canGrantTemporaryModerator: boolean}} BoardUser */
 /** @typedef {(socket: AppSocket, boardName: string, config: ServerConfig) => string} ResolveClientIp */
-/** @typedef {{canEdit?: boolean, canClear?: boolean, canBan?: boolean, canGrantTemporaryModerator?: boolean}} UserCapabilities */
+/** @typedef {Pick<AppBoardState, "canEdit" | "canClear" | "canBan" | "group" | "canGrantTemporaryModerator">} UserCapabilities */
 
 /** @type {Map<string, Map<string, BoardUser>>} */
 const boardUsers = new Map();
@@ -28,15 +31,18 @@ const boardModerators = new Map();
 
 /** @param {BoardUser} user @param {UserCapabilities} capabilities */
 function updateBoardUserCapabilities(user, capabilities) {
+  const group = groupForUser(capabilities);
   const changed =
     user.canEdit !== (capabilities.canEdit === true) ||
     user.canClear !== (capabilities.canClear === true) ||
     user.canBan !== (capabilities.canBan === true) ||
+    user.group !== group ||
     user.canGrantTemporaryModerator !==
       (capabilities.canGrantTemporaryModerator === true);
   user.canEdit = capabilities.canEdit === true;
   user.canClear = capabilities.canClear === true;
   user.canBan = capabilities.canBan === true;
+  user.group = group;
   user.canGrantTemporaryModerator =
     capabilities.canGrantTemporaryModerator === true;
   return changed;
@@ -138,6 +144,7 @@ function buildBoardUserRecord(
     canEdit: capabilities.canEdit === true,
     canClear: capabilities.canClear === true,
     canBan: capabilities.canBan === true,
+    group: groupForUser(capabilities),
     canGrantTemporaryModerator:
       capabilities.canGrantTemporaryModerator === true,
   };
@@ -193,6 +200,8 @@ function serializeBoardUser(user) {
     canEdit: user.canEdit,
     canClear: user.canClear,
     canBan: user.canBan,
+    group: user.group,
+    ...(user.userSecret ? {} : { hasIdentity: false }),
     canGrantTemporaryModerator: user.canGrantTemporaryModerator,
   };
 }
