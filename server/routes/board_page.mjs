@@ -138,13 +138,12 @@ async function serveLoadedBoardCacheHit(ctx, pageRequest) {
   const persistedSeq = loadedBoard.getPersistedSeq();
   if (!pageRequest.cachedSeqs.includes(persistedSeq)) return false;
 
-  respondWithBoardPageNotModified(
+  return respondWithBoardPageNotModified(
     ctx,
     pageRequest.boardName,
     persistedSeq,
     pageRequest.boardPermissions.boardState(loadedBoard),
   );
-  return true;
 }
 
 /**
@@ -202,14 +201,13 @@ function serveBoardDocumentCacheHit(ctx, pageRequest, document) {
     name: pageRequest.boardName,
     readonly: document.metadata.readonly,
   });
-  respondWithBoardPageNotModified(
+  return respondWithBoardPageNotModified(
     ctx,
     pageRequest.boardName,
     document.metadata.seq,
     boardState,
     etag,
   );
-  return true;
 }
 
 /**
@@ -218,7 +216,7 @@ function serveBoardDocumentCacheHit(ctx, pageRequest, document) {
  * @param {number} seq
  * @param {AppBoardState} boardState
  * @param {string=} etag
- * @returns {void}
+ * @returns {boolean}
  */
 function respondWithBoardPageNotModified(
   ctx,
@@ -227,6 +225,8 @@ function respondWithBoardPageNotModified(
   boardState,
   etag,
 ) {
+  // The drawing sequence cannot validate a shell with a timed access decision.
+  if (boardState.accessRefreshAfterMs !== undefined) return false;
   pinServedBoardBaseline(boardName, seq, ctx.runtime.config);
   ctx.response.writeHead(304, {
     "Cache-Control": ctx.runtime.boardTemplate.cacheControl(),
@@ -234,6 +234,7 @@ function respondWithBoardPageNotModified(
     Vary: boardHtmlVaryHeader(ctx.url, boardState),
   });
   ctx.response.end();
+  return true;
 }
 
 /**
@@ -242,6 +243,7 @@ function respondWithBoardPageNotModified(
  */
 function boardHtmlVariesByCookie(boardState) {
   return (
+    boardState.accessRefreshAfterMs !== undefined ||
     boardState.readonly === true ||
     boardState.canEdit !== true ||
     boardState.canClear === true ||
@@ -278,10 +280,13 @@ async function renderBoardDocument(ctx, pageRequest, document) {
   // omit admin-only tools, but socket permission checks still grant moderator
   // abilities such as report-to-ban.
   const renderOptions = {
-    etag: boardPageETag(
-      document.metadata.seq,
-      ctx.runtime.boardTemplate.cacheRevision,
-    ),
+    etag:
+      boardState.accessRefreshAfterMs === undefined
+        ? boardPageETag(
+            document.metadata.seq,
+            ctx.runtime.boardTemplate.cacheRevision,
+          )
+        : undefined,
     boardState,
     varyCookie: boardHtmlVariesByCookie(boardState),
   };
@@ -317,7 +322,7 @@ async function renderBoardDocument(ctx, pageRequest, document) {
  * @param {HttpRouteContext} ctx
  * @param {BoardPageDocumentRequest} pageRequest
  * @param {Awaited<ReturnType<typeof readBoardDocumentState>>} document
- * @param {{etag: string, boardState: AppBoardState}} renderOptions
+ * @param {{etag?: string, boardState: AppBoardState}} renderOptions
  * @returns {Promise<void>}
  */
 async function streamStoredSvgBoardDocument(

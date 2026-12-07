@@ -1,7 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { createSocketScenario } = require("./test_helpers.js");
-const { listActiveBans } = require("../server/socket/bans.mjs");
 const { MODERATION_RULES } = require("../client-data/js/moderation_rules.js");
 
 const boardName = "strict-moderation-reports";
@@ -16,7 +15,7 @@ const scenario = {
 test("moderation rejects payloads the dialog cannot send without side effects", async () => {
   await createSocketScenario(
     scenario,
-    async ({ connect, invoke, test: socketTest }) => {
+    async ({ connect, invoke, moderation, test: socketTest }) => {
       const moderator = await connect({
         id: "strict-mod",
         headers: { cookie: `wbo-user-secret-v1=${moderatorSecret}` },
@@ -106,48 +105,51 @@ test("moderation rejects payloads the dialog cannot send without side effects", 
         assert.equal(created.socket.client.conn.closeCalls.length, 0);
         assert.equal(created.socket.disconnectCalls.length, 0);
       }
-      assert.deepEqual(listActiveBans(boardName, Date.now()), []);
+      assert.deepEqual(moderation.listBans(boardName, Date.now()), []);
       assert.equal(socketTest.getLastUserReportLog(), null);
     },
   );
 });
 
 test("moderation accepts every dialog rule and duration with the reason intact", async () => {
-  await createSocketScenario(scenario, async ({ connect, invoke }) => {
-    const moderator = await connect({
-      id: "valid-mod",
-      headers: { cookie: `wbo-user-secret-v1=${moderatorSecret}` },
-      remoteAddress: "203.0.113.10",
-    });
-    const durations = [0, 900_000, 1_800_000, 86_400_000, 604_800_000];
-    for (const [index, rule] of MODERATION_RULES.entries()) {
-      const target = await connect({
-        id: `valid-target-${index}`,
-        remoteAddress: `203.0.113.${20 + index}`,
+  await createSocketScenario(
+    scenario,
+    async ({ connect, invoke, moderation }) => {
+      const moderator = await connect({
+        id: "valid-mod",
+        headers: { cookie: `wbo-user-secret-v1=${moderatorSecret}` },
+        remoteAddress: "203.0.113.10",
       });
-      const banDurationMs = durations[index % durations.length];
-      assert.notEqual(banDurationMs, undefined);
-      await invoke(moderator, "report_user", {
-        socketId: target.socket.id,
-        banDurationMs,
-        moderationRule: rule.id,
-      });
-      assert.equal(target.socket.client.conn.closeCalls.length, 1);
-      assert.deepEqual(
-        target.emitted
-          .filter((event) => event.event === "moderation_disconnect")
-          .map((event) => event.payload),
-        [{ banDurationMs, moderationRule: rule.id, source: "moderator" }],
-      );
-      const ban = listActiveBans(boardName, Date.now()).find(
-        (entry) => entry.moderationRule === rule.id,
-      );
-      if (banDurationMs === 0) assert.equal(ban, undefined);
-      else {
-        assert.ok(ban);
-        assert.equal(ban.expiresAt - ban.bannedAt, banDurationMs);
+      const durations = [0, 900_000, 1_800_000, 86_400_000, 604_800_000];
+      for (const [index, rule] of MODERATION_RULES.entries()) {
+        const target = await connect({
+          id: `valid-target-${index}`,
+          remoteAddress: `203.0.113.${20 + index}`,
+        });
+        const banDurationMs = durations[index % durations.length];
+        assert.notEqual(banDurationMs, undefined);
+        await invoke(moderator, "report_user", {
+          socketId: target.socket.id,
+          banDurationMs,
+          moderationRule: rule.id,
+        });
+        assert.equal(target.socket.client.conn.closeCalls.length, 1);
+        assert.deepEqual(
+          target.emitted
+            .filter((event) => event.event === "moderation_disconnect")
+            .map((event) => event.payload),
+          [{ banDurationMs, moderationRule: rule.id, source: "moderator" }],
+        );
+        const ban = moderation
+          .listBans(boardName, Date.now())
+          .find((entry) => entry.moderationRule === rule.id);
+        if (banDurationMs === 0) assert.equal(ban, undefined);
+        else {
+          assert.ok(ban);
+          assert.equal(ban.expiresAt - ban.bannedAt, banDurationMs);
+        }
       }
-    }
-    assert.equal(moderator.socket.client.conn.closeCalls.length, 0);
-  });
+      assert.equal(moderator.socket.client.conn.closeCalls.length, 0);
+    },
+  );
 });

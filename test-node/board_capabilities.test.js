@@ -74,7 +74,10 @@ test("moderator presence is a live write gate, not a replacement for bans, roles
     boardName: "moderated",
     userInfo: { token: tokenFor(config, { roles: ["editor"] }) },
     hasOnlineModerator: () => online,
-    isBanned: () => true,
+    readModeration: () => ({
+      banExpiresAt: Infinity,
+      temporaryModeratorExpiresAt: 0,
+    }),
   });
   assert.equal(banned.resolveCapabilities(board).canEdit, false);
   const publicViewer = forBoard({
@@ -174,7 +177,10 @@ test("a live edit ban degrades a non-moderator to read-only", () => {
     config,
     boardName: board.name,
     userInfo: {},
-    isBanned: () => true,
+    readModeration: () => ({
+      banExpiresAt: Infinity,
+      temporaryModeratorExpiresAt: 0,
+    }),
   });
 
   assert.equal(permissions.canOpen(), true); // still allowed to view
@@ -195,7 +201,10 @@ test("a moderator bypasses edit bans", () => {
     config,
     boardName: board.name,
     userInfo: { token },
-    isBanned: () => true,
+    readModeration: () => ({
+      banExpiresAt: Infinity,
+      temporaryModeratorExpiresAt: 0,
+    }),
   });
 
   assert.deepEqual(permissions.resolveCapabilities(board), {
@@ -215,7 +224,10 @@ test("ban state is re-read live on each capability query", () => {
     config,
     boardName: board.name,
     userInfo: {},
-    isBanned: () => banned,
+    readModeration: () => ({
+      banExpiresAt: banned ? Infinity : 0,
+      temporaryModeratorExpiresAt: 0,
+    }),
   });
 
   assert.equal(permissions.resolveCapabilities(board).canEdit, true);
@@ -234,7 +246,10 @@ test("expiry-aware board state carries one access refresh delay", () => {
     config,
     boardName: board.name,
     userInfo: {},
-    getBanExpiresAt: () => expiresAt,
+    readModeration: () => ({
+      banExpiresAt: expiresAt,
+      temporaryModeratorExpiresAt: 0,
+    }),
   });
 
   const bannedState = permissions.boardState(board);

@@ -13,6 +13,7 @@ import { SerialTaskQueue } from "./serial_task_queue.mjs";
 /**
  * @typedef {{
  *   board: BoardSessionBoard,
+ *   drain: () => Promise<void>,
  *   acceptPersistentMutation: (
  *     mutation: NormalizedMessageData,
  *     nowMs?: number,
@@ -34,6 +35,7 @@ export function createBoardSession(board) {
   const queue = new SerialTaskQueue();
   return {
     board,
+    drain: () => queue.pending,
     async acceptPersistentMutation(mutation, nowMs = Date.now()) {
       return queue.runExclusive(() => {
         const result = board.processMessage(mutation);

@@ -23,7 +23,7 @@ import { reportPersonalInformation } from "./reports.mjs";
 
 const { logger, metrics, tracing } = observability;
 
-/** @import { AppSocket, MessageData, MutationLogEntry, NormalizedMessageData, SequencedMutationBroadcastData, ServerConfig } from "../../types/server-runtime.d.ts" */
+/** @import { AppSocket, MessageData, ModerationStore, MutationLogEntry, NormalizedMessageData, SequencedMutationBroadcastData, ServerConfig } from "../../types/server-runtime.d.ts" */
 /** @import { BoardData } from "../board/data.mjs" */
 /**
  * @typedef {{
@@ -180,6 +180,7 @@ function recordSuccessfulBoardWrite(socket, boardName, data, now, userName) {
  * @param {MessageData | undefined} data
  * @param {number} now
  * @param {ServerConfig} config
+ * @param {ModerationStore} moderation
  * @param {SocketBroadcastRuntime} runtime
  * @returns {Promise<void>}
  */
@@ -189,6 +190,7 @@ async function handleBroadcastWriteMessage(
   data,
   now,
   config,
+  moderation,
   runtime,
 ) {
   // Presence already owns the identity derived from this connection's handshake.
@@ -212,7 +214,12 @@ async function handleBroadcastWriteMessage(
   ) {
     return;
   }
-  const permissions = boardPermissionsForSocket(config, boardName, socket);
+  const permissions = boardPermissionsForSocket(
+    config,
+    boardName,
+    socket,
+    moderation,
+  );
   const capabilities = permissions.resolveCapabilities({ name: boardName });
   if (
     config.TURNSTILE_SECRET_KEY &&
@@ -245,6 +252,7 @@ async function handleBroadcastWriteMessage(
     boardMutationTraceAttributes(boardName, userName, normalizedData),
   );
   const board = await runtime.getBoard(boardName, config);
+  if (!socket.rooms.has(boardName)) return;
   const boardState = permissions.boardState(board);
   if (
     !enforceBroadcastPostNormalization({
@@ -260,7 +268,6 @@ async function handleBroadcastWriteMessage(
   ) {
     return;
   }
-  if (!socket.rooms.has(boardName)) socket.join(boardName);
   if (!permissions.canApplyBoardMessage(board, normalizedData)) {
     rejectBoardWrite(
       socket,
@@ -340,6 +347,7 @@ async function handleBroadcastWriteMessage(
         socket,
         boardName,
         config,
+        moderation,
         now,
         getActiveSocket: runtime.getActiveSocket,
       },

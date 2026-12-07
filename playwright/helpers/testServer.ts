@@ -15,6 +15,7 @@ export interface ServerSetupOptions {
   useJWT?: boolean;
   env?: Record<string, string | undefined>;
   token?: string;
+  historyDir?: string;
 }
 
 export interface TestServer {
@@ -127,7 +128,9 @@ export async function startTestServer(
   options: ServerSetupOptions,
   testInfo: TestInfo,
 ): Promise<TestServer> {
-  const dataPath = await fsp.mkdtemp(path.join(os.tmpdir(), "wbo-test-data-"));
+  const dataPath =
+    options.historyDir ??
+    (await fsp.mkdtemp(path.join(os.tmpdir(), "wbo-test-data-")));
   const useJWT = options.useJWT ?? false;
   // Keep the shared Playwright harness effectively unbounded so incidental
   // multi-page activity in CI does not trip production-like rate limits.

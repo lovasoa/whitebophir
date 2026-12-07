@@ -1,20 +1,22 @@
+import { once } from "node:events";
 import { createServer } from "node:http";
 
 import { ATTR_SERVER_PORT } from "@opentelemetry/semantic-conventions";
 import { errorCode, handleClientError } from "../http/observation.mjs";
 import observability from "../observability/index.mjs";
+import { openModerationStore } from "../persistence/moderation_store.mjs";
 import { check_output_directory } from "./check_output_directory.mjs";
 
 const { logger } = observability;
+const MODERATION_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
 
 /** @import { HttpRequestHandler, ServerApp, ServerConfig, ServerRuntime, SocketServerModule } from "../../types/server-runtime.d.ts" */
 
 /**
- * @param {import("http").Server} server
- * @param {SocketServerModule} socketModule
+ * @param {() => Promise<void>} close
  * @returns {void}
  */
-function installShutdownHandlers(server, socketModule) {
+function installShutdownHandlers(close) {
   let shutdownRequested = false;
 
   /**
@@ -26,8 +28,7 @@ function installShutdownHandlers(server, socketModule) {
     shutdownRequested = true;
     logger.info("server.shutdown_started", { signal });
     try {
-      await socketModule.shutdown?.();
-      await closeHttpServer(server);
+      await close();
       logger.info("server.shutdown_completed", { signal });
       process.exit(0);
     } catch (error) {
@@ -69,7 +70,7 @@ function closeHttpServer(server) {
  *
  * @param {ServerConfig} config
  * @param {{
- *   runtime: (config: ServerConfig) => ServerRuntime,
+ *   runtime: (config: ServerConfig, moderation: import("../../types/server-runtime.d.ts").ModerationStore) => ServerRuntime,
  *   http: HttpRequestHandler,
  *   sockets: SocketServerModule,
  *   installShutdownHandlers?: boolean,
@@ -78,27 +79,59 @@ function closeHttpServer(server) {
  * @returns {Promise<ServerApp>}
  */
 async function startWhiteboardServer(config, options) {
-  const runtime = options.runtime(config);
-  const app = /** @type {ServerApp} */ (
-    createServer((request, response) => {
-      options.http({ request, response, runtime });
-    })
-  );
-
-  app.on("clientError", handleClientError);
   await check_output_directory(config.HISTORY_DIR);
-  await options.sockets.start(app, config);
-  if (options.installShutdownHandlers === true) {
-    installShutdownHandlers(app, options.sockets);
+  const moderation = openModerationStore(config.HISTORY_DIR);
+  let close = async () => moderation.close();
+  /** @type {ServerApp} */
+  let app;
+  try {
+    moderation.pruneExpired(Date.now());
+    const runtime = options.runtime(config, moderation);
+    app = createServer((request, response) => {
+      options.http({ request, response, runtime });
+    });
+    app.on("clientError", handleClientError);
+    /** @type {Promise<void> | undefined} */
+    let shutdownPromise;
+    /** @type {ReturnType<typeof setInterval> | undefined} */
+    let pruneTimer;
+    close = app.shutdown = () => (shutdownPromise ??= stop());
+    async function stop() {
+      clearInterval(pruneTimer);
+      try {
+        const results = await Promise.allSettled([
+          options.sockets.shutdown?.(),
+          closeHttpServer(app),
+        ]);
+        for (const result of results) {
+          if (result.status === "rejected") throw result.reason;
+        }
+      } finally {
+        moderation.close();
+      }
+    }
+
+    await options.sockets.start(app, config, moderation);
+    const listening = once(app, "listening");
+    app.listen(config.PORT, config.HOST);
+    await listening;
+    pruneTimer = setInterval(() => {
+      try {
+        moderation.pruneExpired(Date.now());
+      } catch (error) {
+        logger.error("moderation.prune_failed", { error });
+      }
+    }, MODERATION_PRUNE_INTERVAL_MS).unref();
+  } catch (error) {
+    await close().catch((cleanupError) => {
+      logger.error("server.start_cleanup_failed", { error: cleanupError });
+    });
+    throw error;
   }
-  await new Promise(
-    /**
-     * @param {(value: void | PromiseLike<void>) => void} resolve
-     */
-    (resolve) => {
-      app.listen(config.PORT, config.HOST, resolve);
-    },
-  );
+
+  if (options.installShutdownHandlers === true) {
+    installShutdownHandlers(close);
+  }
   if (options.logStarted !== false) {
     const address = app.address();
     const actualPort =
@@ -111,10 +144,6 @@ async function startWhiteboardServer(config, options) {
       process.send({ type: "server-started", port: actualPort });
     }
   }
-  app.shutdown = async () => {
-    await options.sockets.shutdown?.();
-    await closeHttpServer(app);
-  };
   return app;
 }
 

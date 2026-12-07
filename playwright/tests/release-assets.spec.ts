@@ -188,6 +188,11 @@ test("an unavailable replay tool asks for refresh without reconnecting or losing
         message.mutation.id === "remote-next",
     ),
   );
+  await page.waitForFunction(() => window.WBOApp.toolRegistry.lazyBootEnabled);
+  await page.evaluate(() => {
+    const { access } = window.WBOApp;
+    access.applyBoardState(access.boardState);
+  });
   rejectTool();
   await expect(page.locator("html")).toHaveAttribute(
     "data-board-phase",

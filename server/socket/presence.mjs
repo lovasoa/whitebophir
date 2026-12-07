@@ -8,7 +8,6 @@ import { getToolId } from "../../client-data/js/message_tool_metadata.js";
 import { SocketEvents } from "../../client-data/js/socket_events.js";
 import { TOOL_CODE_BY_ID } from "../../client-data/tools/manifest.js";
 import { buildPronounceableName } from "../shared/pronounceable_name.mjs";
-import { getTemporaryModeratorExpiresAt } from "./temporary_moderators.mjs";
 import {
   getSocketHeaderValue,
   getSocketQueryValue,
@@ -24,11 +23,11 @@ import {
 const boardUsers = new Map();
 
 // Index only moderator candidates: drawing authorization must not scan every viewer.
-/** @type {Map<string, Map<string, BoardUser>>} */
+/** @type {Map<string, Map<string, number>>} */
 const boardModerators = new Map();
 
-/** @param {string} boardName @param {BoardUser} user @param {UserCapabilities} capabilities */
-export function updateBoardUserCapabilities(boardName, user, capabilities) {
+/** @param {BoardUser} user @param {UserCapabilities} capabilities */
+function updateBoardUserCapabilities(user, capabilities) {
   const changed =
     user.canEdit !== (capabilities.canEdit === true) ||
     user.canClear !== (capabilities.canClear === true) ||
@@ -40,37 +39,42 @@ export function updateBoardUserCapabilities(boardName, user, capabilities) {
   user.canBan = capabilities.canBan === true;
   user.canGrantTemporaryModerator =
     capabilities.canGrantTemporaryModerator === true;
-  let moderators = boardModerators.get(boardName);
-  if (user.canBan) {
-    if (!moderators) {
-      moderators = new Map();
-      boardModerators.set(boardName, moderators);
-    }
-    moderators.set(user.socketId, user);
-  } else {
-    moderators?.delete(user.socketId);
-  }
   return changed;
 }
 
-/** Returns Infinity for permanent coverage, zero for none, or the last temporary expiry.
- * @param {string} boardName @param {number} [now]
- */
-export function boardModeratorExpiresAt(boardName, now = Date.now()) {
-  let expiresAt = 0;
-  for (const user of boardModerators.get(boardName)?.values() || []) {
-    if (user.canGrantTemporaryModerator) return Infinity;
-    expiresAt = Math.max(
-      expiresAt,
-      getTemporaryModeratorExpiresAt(boardName, user.userSecret, now) || 0,
-    );
+/** @param {string} boardName @param {string} socketId @param {number} expiresAt */
+export function updateModeratorPresence(boardName, socketId, expiresAt) {
+  let moderators = boardModerators.get(boardName);
+  if (expiresAt <= Date.now()) {
+    moderators?.delete(socketId);
+    if (moderators?.size === 0) boardModerators.delete(boardName);
+    return;
   }
-  return expiresAt;
+  if (!moderators) {
+    moderators = new Map();
+    boardModerators.set(boardName, moderators);
+  }
+  moderators.set(socketId, expiresAt);
+}
+
+/** Returns the next live temporary grant expiry, or Infinity.
+ * @param {string} boardName @param {number} now
+ */
+export function nextModeratorExpiry(boardName, now) {
+  let nextExpiry = Infinity;
+  for (const expiresAt of boardModerators.get(boardName)?.values() || []) {
+    if (expiresAt > now) nextExpiry = Math.min(nextExpiry, expiresAt);
+  }
+  return nextExpiry;
 }
 
 /** @param {string} boardName */
 export function hasOnlineModerator(boardName) {
-  return boardModeratorExpiresAt(boardName) > Date.now();
+  const now = Date.now();
+  for (const expiresAt of boardModerators.get(boardName)?.values() || []) {
+    if (expiresAt > now) return true;
+  }
+  return false;
 }
 
 /**
@@ -220,7 +224,6 @@ function ensureBoardUser(
     capabilities,
   );
   users.set(socket.id, user);
-  updateBoardUserCapabilities(boardName, user, capabilities);
   return user;
 }
 
@@ -266,9 +269,7 @@ function emitUserUpdatedToBoard(socket, boardName, user) {
  * @returns {void}
  */
 function removeBoardUser(socket, boardName) {
-  const moderators = boardModerators.get(boardName);
-  moderators?.delete(socket.id);
-  if (moderators?.size === 0) boardModerators.delete(boardName);
+  updateModeratorPresence(boardName, socket.id, 0);
   const users = boardUsers.get(boardName);
   if (!users?.delete(socket.id)) return;
   socket.broadcast.to(boardName).emit(SocketEvents.USER_LEFT, {
@@ -351,5 +352,6 @@ export {
   getBoardUserMap,
   removeBoardUser,
   resetBoardUserMaps,
+  updateBoardUserCapabilities,
   updateBoardUserFromMessage,
 };

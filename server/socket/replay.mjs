@@ -7,7 +7,7 @@ import { getSocketQueryValue } from "./request.mjs";
 const { logger, metrics, tracing } = observability;
 const BASELINE_NOT_REPLAYABLE = "baseline_not_replayable";
 
-/** @import { AppSocket, MutationLogEntry, NormalizedMessageData, ServerConfig } from "../../types/server-runtime.d.ts" */
+/** @import { AppSocket, ModerationStore, MutationLogEntry, NormalizedMessageData, ServerConfig } from "../../types/server-runtime.d.ts" */
 /** @import { BoardData } from "../board/data.mjs" */
 /** @typedef {"replayed" | "empty" | "baseline_not_replayable" | "future_baseline" | "error"} ConnectionReplayOutcome */
 /** @typedef {{type: number, fromSeq: number, seq: number, _children: NormalizedMessageData[]}} ConnectionReplayBatch */
@@ -33,9 +33,10 @@ function socketTraceAttributes(eventName, extras) {
 /**
  * @param {AppSocket} socket
  * @param {ServerConfig} config
+ * @param {ModerationStore} moderation
  * @returns {{ok: true, boardName: string} | {ok: false, reason: string}}
  */
-function bindSocketBoard(socket, config) {
+function bindSocketBoard(socket, config, moderation) {
   const rawBoardName =
     typeof socket.boardName === "string"
       ? socket.boardName
@@ -48,7 +49,9 @@ function bindSocketBoard(socket, config) {
   if (boardName === null) {
     return { ok: false, reason: "invalid_board_name" };
   }
-  if (!boardPermissionsForSocket(config, boardName, socket).canOpen()) {
+  if (
+    !boardPermissionsForSocket(config, boardName, socket, moderation).canOpen()
+  ) {
     return { ok: false, reason: "access_forbidden" };
   }
 
@@ -99,6 +102,7 @@ function createConnectionReplayError(replay) {
 /**
  * @param {AppSocket} socket
  * @param {ServerConfig} config
+ * @param {ModerationStore} moderation
  * @param {GetBoard} getBoard
  * @param {DropLoadedBoardInstance} dropLoadedBoardInstance
  * @param {BoardDebugFields} boardDebugFields
@@ -107,11 +111,12 @@ function createConnectionReplayError(replay) {
 async function prepareConnectionReplay(
   socket,
   config,
+  moderation,
   getBoard,
   dropLoadedBoardInstance,
   boardDebugFields,
 ) {
-  const bound = bindSocketBoard(socket, config);
+  const bound = bindSocketBoard(socket, config, moderation);
   if (bound.ok === false) {
     return { ok: false, reason: bound.reason };
   }

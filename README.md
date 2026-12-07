@@ -2,7 +2,6 @@
 
 WBO is an online collaborative whiteboard that allows many users to draw simultaneously on a large virtual board.
 Connected users see edits in real time; the server saves boards as SVG files.
-Use it for drawing, design, teaching, or collaborative diagrams.
 
 Try [wbo.ophir.dev](https://wbo.ophir.dev). For contributors, see the short
 [architecture guide](./ARCHITECTURE.md) and [engineering policies](./AGENTS.md).
@@ -55,10 +54,8 @@ For development, use `npm ci` to include test and lint dependencies.
 
 ### Running WBO on a subfolder
 
-By default, WBO launches its own web server and serves all of its content at the root of the server (on `/`).
-If you want to make the server accessible with a different path like `https://your.domain.com/wbo/` you have to setup a reverse proxy.
-Set `WBO_BASE_PATH=/wbo` so generated links, redirects, and canonical URLs point at the external subfolder.
-See instructions on our Wiki about [how to setup a reverse proxy for WBO](https://github.com/lovasoa/whitebophir/wiki/Setup-behind-Reverse-Proxies).
+To serve WBO under `/wbo`, set `WBO_BASE_PATH=/wbo` and configure a
+[reverse proxy](https://github.com/lovasoa/whitebophir/wiki/Setup-behind-Reverse-Proxies).
 
 ## Translations
 
@@ -100,12 +97,10 @@ Permission resolution is defined in
 Configure space-separated groups in the form `team:<secret1>,<secret2>` using
 the actual cookie values. Treat these values as credentials.
 
-Permanent moderators can grant temporary moderator access from the users menu.
-Temporary grants and bans are local to the board and process and disappear on
-restart. Temporary moderators can warn and ban, but cannot clear the board, revoke
-bans, or delegate their role. Ordinary reports disconnect the reporter and
-target without creating a ban. Published text matching the personal-information
-warning automatically alerts online moderators on every board, without banning.
+Permanent moderators can grant temporary access from the users menu. Temporary
+moderators can warn and ban. Clearing, revoking bans and delegating access
+require a permanent moderator. Ordinary reports disconnect the reporter and
+target. Personal-information warnings alert online moderators.
 
 ### Read-only boards
 
@@ -138,9 +133,12 @@ Browser telemetry uses User Timing entries named `wbo.*`; measures carry `detail
 
 ## Storage and recovery
 
-Back up `WBO_HISTORY_DIR`. Accepted edits are saved asynchronously, so a crash
-can lose changes since the last completed save. Run one server process per
-history directory; independent writers are not supported.
+Stop WBO to back up all of `WBO_HISTORY_DIR`. Run one process per directory.
+A crash can lose edits since the last completed SVG save.
+
+Bans and temporary grants survive restarts in `state/wbo.sqlite`. Existing SVGs
+open as-is. The first upgrade starts with an empty moderation database. Older
+releases can still open the SVGs and ignore the database.
 
 When upgrading a directory with old `board-*.json` files, stop WBO and run
 `node scripts/migrate-json-boards.mjs /path/to/history` as the board directory

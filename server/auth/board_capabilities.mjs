@@ -14,15 +14,14 @@ import { isConfiguredModerator } from "./board_moderators.mjs";
 /** @typedef {{AUTH_SECRET_KEY: string, BOARD_MODERATORS?: Map<string, Set<string>>, MODERATOR_REQUIRED_BOARDS?: string[]}} BoardCapabilityConfig */
 /** @typedef {{name: string, readonly?: boolean, isReadOnly?: () => boolean}} BoardCapabilityBoard */
 /** @typedef {{token?: string | null, userSecret?: string | null}} BoardCapabilityUserInfo */
-/** @typedef {() => boolean} IsBannedPredicate */
-/** @typedef {() => number | null} GetBanExpiresAt */
-/** @typedef {() => number | null} GetTemporaryModeratorExpiresAt */
+/** @import { ModerationAccess } from "../persistence/moderation_store.mjs" */
 /** @typedef {import("../../types/app-runtime").BoardCapabilities} BoardCapabilities */
 /** @typedef {import("../../types/app-runtime").BoardCapability} BoardCapability */
 /** @typedef {import("../../types/app-runtime").AppBoardState} RenderedBoardState */
 /** @typedef {{tool?: unknown, type?: unknown, _children?: unknown}} CapabilityMessage */
 
 const CURSOR_TOOL_CODE = TOOL_CODE_BY_ID.cursor;
+const NO_MODERATION = { banExpiresAt: 0, temporaryModeratorExpiresAt: 0 };
 
 /** @param {BoardCapabilityConfig} config @param {string} boardName */
 export function requiresOnlineModerator(config, boardName) {
@@ -83,16 +82,14 @@ function capabilitiesGrant(capabilities, capability) {
  * Creates a per-request/per-socket resolver so JWT verification happens once
  * for a board and the resulting compatibility role stays inside this module.
  *
- * Ban state is live (re-evaluated on every capability query) so a time-based
- * edit ban degrades `canEdit` to `false` without a separate enforcement path.
- * `getBanExpiresAt` also lets rendered state tell the browser when to refresh
- * access once. `isBanned` remains supported for ban sources without an expiry.
- * Moderators bypass both. Defaults to never-banned.
+ * The caller supplies absolute moderation expiries. Comparing them to the
+ * clock here keeps both authorization and client refresh delays up to date.
  *
- * @param {{config: BoardCapabilityConfig, boardName: string, userInfo?: BoardCapabilityUserInfo, isBanned?: IsBannedPredicate, getBanExpiresAt?: GetBanExpiresAt, getTemporaryModeratorExpiresAt?: GetTemporaryModeratorExpiresAt, hasOnlineModerator?: () => boolean}} input
+ * @param {{config: BoardCapabilityConfig, boardName: string, userInfo?: BoardCapabilityUserInfo, readModeration?: () => ModerationAccess, hasOnlineModerator?: () => boolean}} input
  * @returns {{
  *   canOpen: () => boolean,
  *   canBan: () => boolean,
+ *   moderatorExpiresAt: () => number,
  *   canUnban: () => boolean,
  *   canGrantTemporaryModerator: () => boolean,
  *   canReport: () => boolean,
@@ -110,54 +107,45 @@ function forBoard(input) {
     input.config,
     input.boardName,
   );
-  const fallbackIsBanned = input.isBanned || (() => false);
+  const readModeration = input.readModeration || (() => NO_MODERATION);
 
   function moderationUnavailable() {
     return moderatorRequired && !input.hasOnlineModerator?.();
   }
 
-  /**
-   * Reads one coherent ban snapshot for a capability response. Expiry-aware
-   * callers return only active expiries; the defensive wall-clock check keeps
-   * stale or malformed values from scheduling needless refreshes.
-   *
-   * @returns {{moderator: boolean, banned: boolean, refreshAfterMs: number | null}}
-   */
+  function moderatorExpiresAt() {
+    return permanentModerator
+      ? Infinity
+      : readModeration().temporaryModeratorExpiresAt;
+  }
+
   function readAccessState() {
-    const now = Date.now();
-    const temporaryModeratorExpiresAt = permanentModerator
-      ? 0
-      : Number(input.getTemporaryModeratorExpiresAt?.());
     if (permanentModerator) {
       return { moderator: true, banned: false, refreshAfterMs: null };
     }
+    const { banExpiresAt, temporaryModeratorExpiresAt } = readModeration();
+    const now = Date.now();
     if (temporaryModeratorExpiresAt > now) {
       return {
         moderator: true,
         banned: false,
-        refreshAfterMs: Math.floor(temporaryModeratorExpiresAt - now),
+        refreshAfterMs: temporaryModeratorExpiresAt - now,
       };
     }
-    if (!input.getBanExpiresAt) {
-      return {
-        moderator: false,
-        banned: fallbackIsBanned(),
-        refreshAfterMs: null,
-      };
-    }
-    const expiresAt = Number(input.getBanExpiresAt());
-    if (!Number.isFinite(expiresAt) || expiresAt <= now) {
-      return { moderator: false, banned: false, refreshAfterMs: null };
-    }
+    const banned = banExpiresAt > now;
     return {
       moderator: false,
-      banned: true,
-      refreshAfterMs: Math.max(0, Math.floor(expiresAt - now)),
+      banned,
+      refreshAfterMs: banned ? banExpiresAt - now : null,
     };
   }
 
+  function canBan() {
+    return moderatorExpiresAt() > Date.now();
+  }
+
   function canOpen() {
-    return !jwtEnabled || role !== "forbidden" || readAccessState().moderator;
+    return !jwtEnabled || role !== "forbidden" || canBan();
   }
 
   /**
@@ -264,7 +252,8 @@ function forBoard(input) {
     boardState,
     requireOpen,
     canApplyBoardMessage,
-    canBan: () => readAccessState().moderator,
+    canBan,
+    moderatorExpiresAt,
     canUnban: () => permanentModerator,
     canGrantTemporaryModerator: () => permanentModerator,
   };

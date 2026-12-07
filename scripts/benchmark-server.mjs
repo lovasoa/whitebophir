@@ -3,6 +3,7 @@ import { Session } from "node:inspector";
 import * as os from "node:os";
 import * as path from "node:path";
 import { performance } from "node:perf_hooks";
+import { openModerationStore } from "../server/persistence/moderation_store.mjs";
 
 const historyDir = await fsp.mkdtemp(path.join(os.tmpdir(), "wbo-bench-"));
 process.env.WBO_HISTORY_DIR = historyDir;
@@ -65,6 +66,9 @@ if (profileCpuOut && scenario === "all") {
 
 /** @param {string} name */ const shouldRun = (name) =>
   scenario === "all" || scenario === name;
+const moderation = shouldRun("broadcast")
+  ? openModerationStore(historyDir)
+  : undefined;
 function forceGc() {
   if (typeof global.gc !== "function") return;
   global.gc();
@@ -501,7 +505,7 @@ try {
     });
   }
 
-  if (shouldRun("broadcast")) {
+  if (moderation) {
     const broadcastMessages = buildBroadcastMessages();
     forceGc();
     await maybeWriteProfiles(async () => {
@@ -522,6 +526,7 @@ try {
           await socketsTest.handleSocketConnection(
             socketContext.socket,
             broadcastBenchmarkConfig,
+            moderation,
           );
           const broadcast = socketContext.handlers.broadcast;
           if (typeof broadcast !== "function") {
@@ -538,6 +543,11 @@ try {
               );
           }
           const timeMs = performance.now() - startedAt;
+          if (board.getSeq() !== broadcastCount) {
+            throw new Error(
+              `Expected ${broadcastCount} accepted broadcasts, got ${board.getSeq()}`,
+            );
+          }
           clearPendingSave(board);
           deleteLoadedBoard(board.name);
           return { timeMs, retain: board };
@@ -547,5 +557,6 @@ try {
   }
 } finally {
   clearTimeout(timeout);
+  moderation?.close();
   await fsp.rm(historyDir, { recursive: true, force: true });
 }

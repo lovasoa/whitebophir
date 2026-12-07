@@ -18,12 +18,11 @@ import { requestScheme, respondWithErrorPage } from "../http/observation.mjs";
 import { publicPath } from "../http/request_url.mjs";
 import observability from "../observability/index.mjs";
 import { streamServedBaseline } from "../persistence/svg_board_store.mjs";
-import { getEditBanExpiresAt } from "../socket/bans.mjs";
 import { resolveRequestClientIpSafe } from "../socket/policy.mjs";
 import { hasOnlineModerator } from "../socket/presence.mjs";
-import { getTemporaryModeratorExpiresAt } from "../socket/temporary_moderators.mjs";
 
 /** @import { HttpRequest, HttpResponse, ObservedHttpRequest, ServerConfig } from "../../types/server-runtime.d.ts" */
+/** @import { ModerationAccess } from "../persistence/moderation_store.mjs" */
 
 /**
  * @param {string | string[] | undefined} value
@@ -238,25 +237,21 @@ function ensureBoardUserSecretCookie(request, response, parsedUrl, config) {
  * @returns {ReturnType<typeof forBoard>}
  */
 function boardPermissionsForRequest(ctx, boardName) {
-  const config = ctx.runtime.config;
+  const { config, moderation } = ctx.runtime;
   const userSecret = getUserSecretFromCookieHeader(ctx.request.headers.cookie);
+  /** @type {ModerationAccess | undefined} */
+  let access;
   return forBoard({
     config,
     boardName,
     userInfo: { token: ctx.url.searchParams.get("token"), userSecret },
     hasOnlineModerator: () => hasOnlineModerator(boardName),
-    // Render the served board state ban-aware too, so a banned user's HTML
-    // (board-state script + toolbar) is read-only from first paint, matching
-    // the socket, and carries the same one-shot access refresh delay.
-    getBanExpiresAt: () =>
-      getEditBanExpiresAt(
+    readModeration: () =>
+      (access ??= moderation.getAccess(
         boardName,
         userSecret,
         resolveRequestClientIpSafe(config, ctx.request),
-        Date.now(),
-      ),
-    getTemporaryModeratorExpiresAt: () =>
-      getTemporaryModeratorExpiresAt(boardName, userSecret, Date.now()),
+      )),
   });
 }
 

@@ -1,14 +1,13 @@
 import { MODERATION_DURATIONS } from "../../client-data/js/moderation_rules.js";
 import { boardPermissionsForSocket } from "./policy.mjs";
 import { getBoardUser } from "./presence.mjs";
-import { setTemporaryModerator } from "./temporary_moderators.mjs";
 
-/** @import { AppSocket, ServerConfig, SetTemporaryModeratorPayload } from "../../types/server-runtime.d.ts" */
-/** @typedef {{socket: AppSocket, boardName: string, message: SetTemporaryModeratorPayload | undefined, config: ServerConfig, now: number, getActiveSocket: (socketId: string) => AppSocket | undefined, refreshUserAccess: (boardName: string, userSecret: string) => Promise<void>}} Context */
+/** @import { AppSocket, ModerationStore, ServerConfig, SetTemporaryModeratorPayload } from "../../types/server-runtime.d.ts" */
+/** @typedef {{socket: AppSocket, boardName: string, message: SetTemporaryModeratorPayload | undefined, config: ServerConfig, moderation: ModerationStore, now: number, getActiveSocket: (socketId: string) => AppSocket | undefined, refreshAccess: () => void}} Context */
 
 /** @param {Context} context */
-export async function handleSetTemporaryModeratorMessage(context) {
-  const { socket, boardName, message, config } = context;
+export function handleSetTemporaryModeratorMessage(context) {
+  const { socket, boardName, message, config, moderation } = context;
   const socketId =
     typeof message?.socketId === "string" ? message.socketId : "";
   const durationMs = message?.durationMs;
@@ -25,6 +24,7 @@ export async function handleSetTemporaryModeratorMessage(context) {
       config,
       boardName,
       socket,
+      moderation,
     ).canGrantTemporaryModerator()
   )
     return;
@@ -41,14 +41,15 @@ export async function handleSetTemporaryModeratorMessage(context) {
       config,
       boardName,
       targetSocket,
+      moderation,
     ).canGrantTemporaryModerator()
   )
     return;
 
-  setTemporaryModerator(
+  moderation.setTemporaryModerator(
     boardName,
     target.userSecret,
     durationMs ? context.now + durationMs : null,
   );
-  await context.refreshUserAccess(boardName, target.userSecret);
+  context.refreshAccess();
 }

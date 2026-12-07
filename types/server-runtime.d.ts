@@ -9,6 +9,8 @@ import type {
 } from "./app-runtime";
 
 export type ServerConfig = typeof import("../server/configuration.mjs");
+export type ModerationStore =
+  import("../server/persistence/moderation_store.mjs").ModerationStore;
 
 export type HttpRequest = import("http").IncomingMessage;
 export type HttpResponse = import("http").ServerResponse;
@@ -21,6 +23,7 @@ export type StaticFileServer = (
 
 export type ServerRuntime = {
   config: ServerConfig;
+  moderation: ModerationStore;
   fileserver: StaticFileServer;
   errorPage: import("../server/http/templating.mjs").Template;
   boardTemplate: import("../server/http/templating.mjs").BoardTemplate;
@@ -61,7 +64,11 @@ export type HttpRequestHandler = (context: {
 }) => void;
 
 export type SocketServerModule = {
-  start: (app: import("http").Server, config: ServerConfig) => Promise<unknown>;
+  start: (
+    app: import("http").Server,
+    config: ServerConfig,
+    moderation: ModerationStore,
+  ) => Promise<unknown>;
   shutdown?: () => Promise<void>;
 };
 
@@ -100,6 +107,7 @@ export type BoardPermissionResolver = ReturnType<
 export type SocketBoardPermissionContext = {
   boardName: string;
   permissions: BoardPermissionResolver;
+  invalidateModeration: () => void;
 };
 
 export type AppSocket = import("socket.io").Socket & {

@@ -269,7 +269,10 @@ export class ToolRegistryModule {
         use.setAttribute("href", use.dataset.iconUrl);
         delete use.dataset.iconUrl;
       }
-      if (this.lazyBootEnabled) void this.bootTool(toolName);
+      if (this.lazyBootEnabled) {
+        // bootTool already shows the reload notice when the import fails.
+        void this.bootTool(toolName).catch(noop);
+      }
     });
   }
 
