@@ -9,7 +9,7 @@ browser renders SVG and applies local edits optimistically.
 | Area | Responsibility and entry point |
 | --- | --- |
 | Startup and HTTP | [server.mjs](./server/server.mjs) composes routes, startup configuration, and runtime dependencies. `server/http` owns request handling; `server/routes` owns responses. |
-| Access | [board_capabilities.mjs](./server/auth/board_capabilities.mjs) resolves board permissions for both HTTP and sockets. `server/socket` supplies live ban and temporary-moderator state. |
+| Access | [board_capabilities.mjs](./server/auth/board_capabilities.mjs) resolves HTTP and socket permissions. [moderation_store.mjs](./server/persistence/moderation_store.mjs) owns bans and temporary grants. |
 | Socket admission | [socket/index.mjs](./server/socket/index.mjs) wires connection lifecycle. Its sibling modules own replay, rate limits, validation, broadcasts, and moderation. |
 | Board state | [data.mjs](./server/board/data.mjs) owns the canonical item index. `session.mjs` orders accepted writes; `message_processing.mjs` applies mutations; `data_persistence.mjs` schedules saves. |
 | Storage | [svg_board_store.mjs](./server/persistence/svg_board_store.mjs) loads and writes authoritative SVG files. Scanning and item codecs isolate document structure from tool content. |
@@ -56,8 +56,8 @@ state after rejection. These layers solve different consistency problems.
 **Shared contracts reduce drift; enforcement stays on the server.** Tools share
 metadata, normalization primitives, rate-limit math, and moderation rules with
 the server. Browser checks improve interaction; they do not authorize writes.
-HTTP and sockets use one permission resolver, with live moderation state read
-when capabilities are queried.
+Sockets cache moderation expiries and refresh them after a committed decision
+on their board. Moderator coverage comes from live sockets.
 
 **Staged boot protects interaction latency.** The small initial runtime supports
 viewport restoration and pan. Full runtime hydration and lazy tool loading add
@@ -72,15 +72,10 @@ it connects or asks for a reload afterward.
 
 ## Operational limits
 
-Each process owns its loaded boards, write queues, replay history, presence,
-bans, and temporary moderator grants. Run one writer per history directory;
-stale-save detection is not coordination for multiple replicas. Horizontal
-scaling requires explicit board ownership and shared coordination.
-
-Accepted writes reach memory and connected clients before the scheduled SVG
-save. A process crash can lose edits since the last completed save. Replay and
-moderation state are process-local and disappear on restart. Back up the history
-directory for durable recovery; staging files are not a backup policy.
+Run one writer per history directory. Accepted edits reach connected clients
+before the next SVG save, so a crash can lose recent edits. Shutdown drains
+queued edits and reports failed final saves. SQLite commits moderation decisions
+before publication. Replay and presence start fresh on restart.
 
 See [README.md](./README.md) for deployment and [AGENTS.md](./AGENTS.md) for
 engineering and validation policy. Keep implementation details with their owner.

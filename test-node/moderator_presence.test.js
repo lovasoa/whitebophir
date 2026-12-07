@@ -1,22 +1,16 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const jsonwebtoken = require("jsonwebtoken");
 const { createSocketScenario } = require("./test_helpers.js");
 const { parseBoardNamesEnv } = require("../server/configuration/helpers.mjs");
 const { MutationType } = require("../client-data/js/mutation_type.js");
 const {
-  TOOL_BY_ID: {
-    clear: Clear,
-    cursor: Cursor,
-    hand: Hand,
-    rectangle: Rectangle,
-    text: Text,
-  },
+  TOOL_BY_ID: { cursor: Cursor, hand: Hand, rectangle: Rectangle, text: Text },
 } = require("../client-data/tools/manifest.js");
 const {
   getBoardUser,
   hasOnlineModerator,
 } = require("../server/socket/presence.mjs");
-const { banBoardUser } = require("../server/socket/bans.mjs");
 
 const boardName = "moderated";
 const secret = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -121,35 +115,71 @@ test("last moderator departure blocks persistent writes, not cursors or other bo
 });
 
 test("temporary moderation covers a board only until expiry, without another client request", async (t) => {
+  const authSecret = "temporary-coverage-test";
+  const editor = jsonwebtoken.sign({ roles: ["editor"] }, authSecret);
   await createSocketScenario(
-    { boardName, config },
-    async ({ connect, invoke, getLoadedBoard }) => {
+    {
+      boardName,
+      config: {
+        ...config,
+        AUTH_SECRET_KEY: authSecret,
+        SAVE_INTERVAL: 1_000_000,
+        MAX_SAVE_DELAY: 1_000_000,
+      },
+    },
+    async ({ connect, invoke, getLoadedBoard, moderation }) => {
+      const accessReads = t.mock.method(moderation, "getAccess");
       const permanent = await connect({ id: "permanent", ...moderator });
-      const temporary = await connect({
-        id: "temporary",
-        headers: {
-          cookie: "wbo-user-secret-v1=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-        },
+      const headers = {
+        cookie: "wbo-user-secret-v1=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      };
+      const grantTarget = await connect({
+        id: "grant-target",
+        headers,
+        token: editor,
       });
-      const visitor = await connect({ id: "viewer" });
+      const visitor = await connect({ id: "viewer", token: editor });
       t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
       await invoke(permanent, "set_temporary_moderator", {
-        socketId: temporary.socket.id,
+        socketId: grantTarget.socket.id,
         durationMs: 900_000,
       });
+      await invoke(grantTarget, "disconnecting", "transport close");
+      const temporary = await connect({ id: "temporary", headers });
       await invoke(permanent, "disconnecting", "transport close");
       assert.equal(boardState(visitor).canEdit, true);
       assert.equal(boardState(temporary).canBan, true);
+      const readsBeforeDrawing = accessReads.mock.callCount();
+      const board = await getLoadedBoard(boardName);
+      await invoke(visitor, "broadcast", {
+        tool: Rectangle.id,
+        type: MutationType.CREATE,
+        id: "before-expiry",
+        color: "#112233",
+        size: 10,
+        x: 10,
+        y: 10,
+        x2: 30,
+        y2: 30,
+      });
+      assert.equal(board.getSeq(), 1);
       t.mock.timers.tick(900_000);
       assert.equal(hasOnlineModerator(boardName), false);
       assert.equal(boardState(visitor).canEdit, false);
-      assert.equal(boardState(temporary).canBan, false);
-      const board = await getLoadedBoard(boardName);
-      await invoke(temporary, "broadcast", {
-        tool: Clear.id,
-        type: MutationType.CLEAR,
+      assert.deepEqual(temporary.socket.disconnectCalls, [true]);
+      await invoke(visitor, "broadcast", {
+        tool: Rectangle.id,
+        type: MutationType.CREATE,
+        id: "after-expiry",
+        color: "#112233",
+        size: 10,
+        x: 10,
+        y: 10,
+        x2: 30,
+        y2: 30,
       });
-      assert.equal(board.getSeq(), 0);
+      assert.equal(board.getSeq(), 1);
+      assert.equal(accessReads.mock.callCount(), readsBeforeDrawing);
       t.mock.timers.reset();
     },
   );
@@ -252,7 +282,11 @@ test("accepted personal-info text auto-reports only to moderators, with a typing
         (await getLoadedBoard(boardName)).board.t.txt,
         "скинь номер",
       );
-      banBoardUser(boardName, "", "203.0.113.10", now);
+      await invoke(mod, "report_user", {
+        socketId: visitor.socket.id,
+        banDurationMs: 900_000,
+        moderationRule: "personal_information",
+      });
       now += 60_000;
       await update("other@example.org");
       assert.equal(reports().length, 2);

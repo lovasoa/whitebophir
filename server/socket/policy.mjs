@@ -5,11 +5,9 @@ import {
 } from "../../client-data/js/message_tool_metadata.js";
 import { forBoard } from "../auth/board_capabilities.mjs";
 import observability from "../observability/index.mjs";
-import { getEditBanExpiresAt } from "./bans.mjs";
 import { normalizeIncomingMessage } from "./message_validation.mjs";
 import { hasOnlineModerator } from "./presence.mjs";
 import { getSocketUserSecret } from "./request.mjs";
-import { getTemporaryModeratorExpiresAt } from "./temporary_moderators.mjs";
 
 const { logger, metrics, tracing } = observability;
 
@@ -32,6 +30,7 @@ const { logger, metrics, tracing } = observability;
  * }} SocketPolicyConfig
  */
 /** @typedef {ReturnType<typeof forBoard>} SocketBoardPermissions */
+/** @import { ModerationAccess, ModerationStore } from "../persistence/moderation_store.mjs" */
 
 /**
  * @param {string} headerName
@@ -271,34 +270,32 @@ function normalizeBoardName(boardName) {
  * @param {SocketPolicyConfig} config
  * @param {string} boardName
  * @param {AppSocket} socket
+ * @param {Pick<ModerationStore, "getAccess">} moderation
  * @returns {SocketBoardPermissions}
  */
-function boardPermissionsForSocket(config, boardName, socket) {
+function boardPermissionsForSocket(config, boardName, socket, moderation) {
   const current = socket.boardPermissionContext;
   if (current?.boardName === boardName) return current.permissions;
 
   const userSecret = getSocketUserSecret(socket);
+  const ip = resolveClientIpSafe(config, socket);
+  /** @type {ModerationAccess | undefined} */
+  let access;
   const permissions = forBoard({
     config,
     boardName,
     userInfo: { token: getSocketToken(socket), userSecret },
     hasOnlineModerator: () => hasOnlineModerator(boardName),
-    // Lazy + live: only resolved when a capability query depends on the ban
-    // (so canOpen never needs the IP), and re-read on every query so a ban and
-    // its expiry take effect without reconnecting. The expiry is also exposed
-    // in board state as a one-shot client access refresh delay. Tolerant of a
-    // missing IP source, keying on the same address presence records.
-    getBanExpiresAt: () =>
-      getEditBanExpiresAt(
-        boardName,
-        userSecret,
-        resolveClientIpSafe(config, socket),
-        Date.now(),
-      ),
-    getTemporaryModeratorExpiresAt: () =>
-      getTemporaryModeratorExpiresAt(boardName, userSecret, Date.now()),
+    readModeration: () =>
+      (access ??= moderation.getAccess(boardName, userSecret, ip)),
   });
-  socket.boardPermissionContext = { boardName, permissions };
+  socket.boardPermissionContext = {
+    boardName,
+    permissions,
+    invalidateModeration() {
+      access = undefined;
+    },
+  };
   return permissions;
 }
 

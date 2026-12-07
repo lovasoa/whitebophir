@@ -3,6 +3,10 @@ const net = require("node:net");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
+const { DatabaseSync } = require("node:sqlite");
+const {
+  createModerationStore,
+} = require("../server/persistence/moderation_store.mjs");
 
 const ROOT = path.resolve(__dirname, "..");
 const CONFIG_PATH = path.join(ROOT, "server", "configuration.mjs");
@@ -46,10 +50,31 @@ function createConfig(overrides = {}) {
 
 async function loadSockets(config = require(CONFIG_PATH)) {
   const sockets = require(SOCKETS_PATH);
+  const moderation = createModerationStore(new DatabaseSync(":memory:"));
   sockets.__test.resetRateLimitMaps();
   return {
     ...sockets,
     __config: config,
+    moderation,
+    __test: {
+      ...sockets.__test,
+      /** @param {TestSocket} socket @param {Dict} config */
+      handleSocketConnection(socket, config) {
+        return sockets.__test.handleSocketConnection(
+          socket,
+          config,
+          moderation,
+        );
+      },
+      /** @param {TestSocket} socket @param {Dict} config */
+      prepareConnectionReplay(socket, config) {
+        return sockets.__test.prepareConnectionReplay(
+          socket,
+          config,
+          moderation,
+        );
+      },
+    },
   };
 }
 
@@ -236,6 +261,7 @@ async function resetSocketTestState(sockets) {
  * @param {(scenario: {
  *   historyDir?: string,
  *   sockets: any,
+ *   moderation: import("../types/server-runtime.d.ts").ModerationStore,
  *   test: any,
  *   connect: (socketOptions?: SocketOptions) => Promise<CreatedSocket>,
  *   handler: (created: CreatedSocket, eventName: string) => (...args: any[]) => any,
@@ -272,6 +298,7 @@ async function createSocketScenario(options = {}, fn) {
       return await fn({
         historyDir,
         sockets,
+        moderation: sockets.moderation,
         test: sockets.__test,
         async connect(socketOptions) {
           /** @type {SocketOptions} */
@@ -302,6 +329,7 @@ async function createSocketScenario(options = {}, fn) {
       });
     } finally {
       await resetSocketTestState(sockets);
+      sockets.moderation.close();
     }
   };
 

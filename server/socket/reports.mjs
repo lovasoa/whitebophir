@@ -8,20 +8,19 @@ import {
   ModerationDisconnectSources,
   SocketEvents,
 } from "../../client-data/js/socket_events.js";
-import { banBoardUser } from "./bans.mjs";
 import { getBoardUser, getBoardUserMap } from "./presence.mjs";
 import { boardPermissionsForSocket } from "./policy.mjs";
 
 const { logger, tracing } = observability;
 const MODERATION_DISCONNECT_CLOSE_TIMEOUT_MS = 150;
 
-/** @import { AppSocket, ModerationDisconnectPayload, ModerationDisconnectSource, ModeratorReportUserPayload, ReportUserPayload, ServerConfig } from "../../types/server-runtime.d.ts" */
+/** @import { AppSocket, ModerationDisconnectPayload, ModerationDisconnectSource, ModerationStore, ModeratorReportUserPayload, ReportUserPayload, ServerConfig } from "../../types/server-runtime.d.ts" */
 /** @import { UserReportedPayload } from "../../types/app-runtime.d.ts" */
 /** @typedef {{socketId: string, userId: string, name: string, ip: string, userSecret: string, userAgent: string, language: string}} BoardUser */
 /** @typedef {{board: string, reporter_socket: string, reported_socket: string, reporter_ip: string, reported_ip: string, reporter_user_agent: string, reported_user_agent: string, reporter_language: string, reported_language: string, reporter_name: string, reported_name: string, banned: boolean}} UserReportLog */
 /** @typedef {(socketId: string) => AppSocket | undefined} GetActiveSocket */
 /** @typedef {(socket: AppSocket) => void} CloseSocket */
-/** @typedef {{socket: AppSocket, boardName: string, message: unknown, config: ServerConfig, now: number, getActiveSocket: GetActiveSocket, closeSocket: CloseSocket, onBansChanged?: () => void}} ReportUserContext */
+/** @typedef {{socket: AppSocket, boardName: string, message: unknown, config: ServerConfig, moderation: ModerationStore, now: number, getActiveSocket: GetActiveSocket, closeSocket: CloseSocket, onBansChanged: () => void}} ReportUserContext */
 
 /** @type {UserReportLog | null} */
 let lastUserReportLog = null;
@@ -97,7 +96,7 @@ function buildUserReportLog(boardName, reporter, reported, banned) {
 }
 
 /**
- * @param {Pick<ReportUserContext, "boardName" | "config" | "getActiveSocket">} context
+ * @param {Pick<ReportUserContext, "boardName" | "config" | "moderation" | "getActiveSocket">} context
  * @param {UserReportedPayload} payload
  * @returns {boolean}
  */
@@ -112,6 +111,7 @@ function notifyBoardModeratorsOfReport(context, payload) {
         context.config,
         context.boardName,
         socket,
+        context.moderation,
       ).canBan()
     ) {
       return;
@@ -124,7 +124,7 @@ function notifyBoardModeratorsOfReport(context, payload) {
 
 /** Only accepted publications can trigger this server-owned alert. Never include
  * the detected personal information in notifications or logs.
- * @param {Pick<ReportUserContext, "socket" | "boardName" | "config" | "now" | "getActiveSocket">} context
+ * @param {Pick<ReportUserContext, "socket" | "boardName" | "config" | "moderation" | "now" | "getActiveSocket">} context
  * @param {string} text
  */
 export function reportPersonalInformation(context, text) {
@@ -192,13 +192,18 @@ function notifyModerationDisconnectThenClose(
  * @returns {void}
  */
 function handleReportUserMessage(context) {
-  const { boardName, socket, config } = context;
+  const { boardName, socket, config, moderation } = context;
   if (!socket.rooms.has(boardName)) {
     ignoreReportedUser();
     return;
   }
 
-  const permissions = boardPermissionsForSocket(config, boardName, socket);
+  const permissions = boardPermissionsForSocket(
+    config,
+    boardName,
+    socket,
+    moderation,
+  );
   const canModerate = permissions.canBan();
   if (!permissions.canReport()) {
     ignoreReportedUser("blocked_reporter_ignored");
@@ -219,8 +224,17 @@ function handleReportUserMessage(context) {
   const selfTarget =
     reporter.socketId === reported.socketId ||
     (reporter.userSecret !== "" && reporter.userSecret === reported.userSecret);
-  if (!canModerate && selfTarget) {
+  if (selfTarget) {
     ignoreReportedUser("self_report_ignored");
+    if (canModerate) {
+      logger.warn("user.ban_skipped_self_report", {
+        board: boardName,
+        reporter_socket: reporter.socketId,
+        reported_socket: reported.socketId,
+        reporter_name: reporter.name,
+        reported_name: reported.name,
+      });
+    }
     return;
   }
 
@@ -230,8 +244,12 @@ function handleReportUserMessage(context) {
     return;
   }
   if (
-    !selfTarget &&
-    boardPermissionsForSocket(config, boardName, reportedSocket).canBan()
+    boardPermissionsForSocket(
+      config,
+      boardName,
+      reportedSocket,
+      moderation,
+    ).canBan()
   ) {
     context.closeSocket(socket);
     ignoreReportedUser("protected_report_ignored");
@@ -245,56 +263,33 @@ function handleReportUserMessage(context) {
     return;
   }
 
-  if (!canModerate) {
+  const moderatorReport =
+    /** @type {ModeratorReportUserPayload | undefined} */ (
+      canModerate ? message : undefined
+    );
+  const banned = !!moderatorReport && moderatorReport.banDurationMs > 0;
+  if (banned) {
+    moderation.addBan(
+      boardName,
+      { ...reported, moderationRule: moderatorReport.moderationRule },
+      context.now,
+      moderatorReport.banDurationMs,
+    );
+  }
+  if (!moderatorReport) {
     tracing.setActiveSpanAttributes({
       "wbo.board.result": "reported",
       "user.name": reporter.name,
       "wbo.reported_user.name": reported.name,
     });
   }
-  lastUserReportLog = buildUserReportLog(
-    boardName,
-    reporter,
-    reported,
-    canModerate &&
-      /** @type {ModeratorReportUserPayload} */ (message).banDurationMs > 0,
-  );
+  lastUserReportLog = buildUserReportLog(boardName, reporter, reported, banned);
   logger.warn("user.reported", lastUserReportLog);
 
-  if (canModerate) {
-    if (selfTarget) {
-      ignoreReportedUser("self_report_ignored");
-      logger.warn("user.ban_skipped_self_report", {
-        board: boardName,
-        reporter_socket: reporter.socketId,
-        reported_socket: reported.socketId,
-        reporter_name: reporter.name,
-        reported_name: reported.name,
-      });
-      return;
-    }
-    const { banDurationMs, moderationRule } =
-      /** @type {ModeratorReportUserPayload} */ (message);
-    if (banDurationMs > 0) {
-      banBoardUser(
-        boardName,
-        reported.userSecret,
-        reported.ip,
-        context.now,
-        banDurationMs,
-        {
-          name: reported.name,
-          moderationRule,
-        },
-      );
-      context.onBansChanged?.();
-    }
-    const targetSocket = context.getActiveSocket(reported.socketId);
-    if (!targetSocket) {
-      logger.error("user.ban.fail", { reported, reporter, board: boardName });
-      return;
-    }
-    notifyModerationDisconnectThenClose(targetSocket, context.closeSocket, {
+  if (moderatorReport) {
+    const { banDurationMs, moderationRule } = moderatorReport;
+    if (banned) context.onBansChanged();
+    notifyModerationDisconnectThenClose(reportedSocket, context.closeSocket, {
       banDurationMs,
       source: ModerationDisconnectSources.MODERATOR,
       moderationRule,

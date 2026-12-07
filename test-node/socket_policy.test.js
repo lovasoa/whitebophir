@@ -20,6 +20,10 @@ const {
 
 require(SOCKET_POLICY_PATH);
 
+const noModeration = {
+  getAccess: () => ({ banExpiresAt: 0, temporaryModeratorExpiresAt: 0 }),
+};
+
 test("getClientIp resolves the first proxy hop from forwarding headers", async () => {
   const socketPolicy = require(SOCKET_POLICY_PATH);
   const forwardedForConfig = createConfig({ IP_SOURCE: "X-Forwarded-For" });
@@ -256,6 +260,7 @@ test("socket board policy uses capabilities for cursor, edit, and clear decision
     createConfig({ AUTH_SECRET_KEY: "" }),
     readonlyBoard.name,
     createSocket().socket,
+    noModeration,
   );
   assert.equal(
     publicViewer.canApplyBoardMessage(readonlyBoard, {
@@ -291,11 +296,13 @@ test("socket board policy uses capabilities for cursor, edit, and clear decision
     config,
     readonlyBoard.name,
     createSocket({ token: editorToken }).socket,
+    noModeration,
   );
   const moderator = boardPermissionsForSocket(
     config,
     readonlyBoard.name,
     createSocket({ token: moderatorToken }).socket,
+    noModeration,
   );
   assert.equal(
     editor.canApplyBoardMessage(readonlyBoard, {
@@ -359,6 +366,7 @@ test("configured moderator secret grants edit clear and ban on readonly board", 
     createSocket({
       headers: { cookie: `wbo-user-secret-v1=${moderatorSecret}` },
     }).socket,
+    noModeration,
   );
   assert.deepEqual(moderator.boardState(readonlyBoard), {
     readonly: true,
@@ -384,6 +392,7 @@ test("configured moderator secret grants edit clear and ban on readonly board", 
         cookie: "wbo-user-secret-v1=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       },
     }).socket,
+    noModeration,
   );
   assert.equal(unlisted.canBan(), false);
   assert.equal(

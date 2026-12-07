@@ -9,6 +9,7 @@ const {
   createSocketScenario,
   createSocket,
   SOCKETS_PATH,
+  withMockedNow,
 } = require("./test_helpers.js");
 const { MutationType } = require("../client-data/js/mutation_type.js");
 const {
@@ -1884,7 +1885,7 @@ test("disconnecting from a board broadcasts user_left and cleans the board user 
   );
 });
 
-test("socket shutdown persists and unloads boards even when users are still connected", async () => {
+test("socket shutdown retries the final save with users still connected", async (t) => {
   await createSocketScenario(
     { historyDirPrefix: "wbo-users-shutdown-" },
     async ({ historyDir, connect, invoke, getLoadedBoard, sockets }) => {
@@ -1915,7 +1916,16 @@ test("socket shutdown persists and unloads boards even when users are still conn
         }),
       );
 
+      const board = await getLoadedBoard("board-shutdown");
+      const originalSave = board._unsafe_save.bind(board);
+      let firstAttempt = true;
+      const save = t.mock.method(board, "_unsafe_save", async () => {
+        if (!firstAttempt) return originalSave();
+        firstAttempt = false;
+        return { status: "failed" };
+      });
       await sockets.shutdown();
+      assert.equal(save.mock.callCount(), 2);
 
       assert.equal(await getLoadedBoard("board-shutdown"), undefined);
       const savedSvg = await svgBoardStore.readServedBaseline(
@@ -1925,6 +1935,50 @@ test("socket shutdown persists and unloads boards even when users are still conn
         },
       );
       assert.match(savedSvg, /id="rect-shutdown"/);
+    },
+  );
+});
+
+test("socket shutdown reports a failed SVG save and finishes saving other boards", async (t) => {
+  await createSocketScenario(
+    { config: { SAVE_INTERVAL: 60_000 } },
+    async ({ historyDir, connect, invoke, getLoadedBoard, sockets }) => {
+      assert.ok(historyDir);
+      for (const boardName of ["broken-final-save", "healthy-final-save"]) {
+        const writer = await connect({
+          id: boardName,
+          query: { board: boardName },
+        });
+        await invoke(
+          writer,
+          "broadcast",
+          rectangleCreate({
+            id: boardName,
+            color: "#123456",
+            size: 10,
+            x: 1,
+            y: 2,
+            x2: 20,
+            y2: 30,
+          }),
+        );
+        assert.equal((await getLoadedBoard(boardName)).getSeq(), 1);
+      }
+
+      const broken = await getLoadedBoard("broken-final-save");
+      await fs.mkdir(broken.file);
+      const attempts = t.mock.method(broken, "_unsafe_save");
+      await assert.rejects(
+        sockets.shutdown(),
+        /Could not save boards on shutdown: broken-final-save/,
+      );
+      assert.equal(attempts.mock.callCount(), 2);
+      const saved = await fs.readFile(
+        path.join(historyDir, "board-healthy-final-save.svg"),
+        "utf8",
+      );
+      assert.match(saved, /data-wbo-seq="1"/);
+      assert.match(saved, /id="healthy-final-save"/);
     },
   );
 });
@@ -2604,9 +2658,6 @@ test("blocked users cannot report or disconnect other users", async () => {
   const moderatorSecret = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaba";
   const blockedSecret = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba";
   const blockedIp = "203.0.113.176";
-  const bans = require(
-    path.join(__dirname, "..", "server", "socket", "bans.mjs"),
-  );
 
   await createSocketScenario(
     {
@@ -2615,7 +2666,13 @@ test("blocked users cannot report or disconnect other users", async () => {
         BOARD_MODERATORS: new Map([[boardName, new Set([moderatorSecret])]]),
       },
     },
-    async ({ connect, handler, test }) => {
+    async ({ connect, handler, moderation, test }) => {
+      moderation.addBan(
+        boardName,
+        { userSecret: blockedSecret, ip: blockedIp, name: "Blocked user" },
+        Date.now(),
+        900_000,
+      );
       const moderator = await connect({
         id: "socket-blocked-report-mod",
         headers: withUserSecretCookie(moderatorSecret),
@@ -2639,8 +2696,6 @@ test("blocked users cannot report or disconnect other users", async () => {
         headers: withUserSecretCookie("ddddddddddddddddddddddddddddddda"),
         query: { board: boardName, tool: "hand" },
       });
-
-      bans.banBoardUser(boardName, blockedSecret, blockedIp, Date.now());
 
       handler(
         secretBlockedReporter,
@@ -2752,12 +2807,6 @@ test("moderator report uses requested ban duration", async () => {
   const boardName = "board-report-duration";
   const now = 1000;
   const banDurationMs = 24 * 60 * 60 * 1000;
-  const reports = require(
-    path.join(__dirname, "..", "server", "socket", "reports.mjs"),
-  );
-  const bans = require(
-    path.join(__dirname, "..", "server", "socket", "bans.mjs"),
-  );
 
   await createSocketScenario(
     {
@@ -2766,7 +2815,7 @@ test("moderator report uses requested ban duration", async () => {
         BOARD_MODERATORS: new Map([[boardName, new Set([moderatorSecret])]]),
       },
     },
-    async ({ connect, sockets }) => {
+    async ({ connect, invoke, moderation }) => {
       const moderator = await connect({
         id: "socket-mod-report-duration",
         remoteAddress: "203.0.113.180",
@@ -2780,27 +2829,13 @@ test("moderator report uses requested ban duration", async () => {
         query: { board: boardName, tool: "hand" },
       });
 
-      reports.handleReportUserMessage({
-        socket: moderator.socket,
-        boardName,
-        message: {
-          socketId: "socket-target-report-duration",
+      await withMockedNow(now, () =>
+        invoke(moderator, "report_user", {
+          socketId: target.socket.id,
           banDurationMs,
           moderationRule: "harassment",
-        },
-        config: sockets.__config,
-        now,
-        /** @param {string} socketId */
-        getActiveSocket(socketId) {
-          if (socketId === moderator.socket.id) return moderator.socket;
-          if (socketId === target.socket.id) return target.socket;
-          return undefined;
-        },
-        /** @param {any} socket */
-        closeSocket(socket) {
-          socket.client.conn.close.call(socket.client.conn);
-        },
-      });
+        }),
+      );
 
       assert.equal(target.socket.client.conn.closeCalls.length, 1);
       assert.deepEqual(moderationDisconnectEvents(target), [
@@ -2814,22 +2849,12 @@ test("moderator report uses requested ban duration", async () => {
         },
       ]);
       assert.equal(
-        bans.isEditBanned(
-          boardName,
-          targetSecret,
-          "203.0.113.181",
-          now + banDurationMs - 1,
-        ),
-        true,
+        moderation.listBans(boardName, now + banDurationMs - 1)[0]?.expiresAt,
+        now + banDurationMs,
       );
       assert.equal(
-        bans.isEditBanned(
-          boardName,
-          targetSecret,
-          "203.0.113.181",
-          now + banDurationMs,
-        ),
-        false,
+        moderation.listBans(boardName, now + banDurationMs).length,
+        0,
       );
     },
   );
@@ -2971,6 +2996,22 @@ test("active ban details sync on connect and only permanent moderators can unban
         remoteAddress: "203.0.113.3",
         headers: withUserSecretCookie(targetSecret),
       });
+      const secretPeer = await connect({
+        id: "ban-secret-peer",
+        remoteAddress: "203.0.113.4",
+        headers: withUserSecretCookie(targetSecret),
+      });
+      const ipPeer = await connect({
+        id: "ban-ip-peer",
+        remoteAddress: "203.0.113.3",
+        headers: withUserSecretCookie("cccccccccccccccccccccccccccccccf"),
+      });
+      const lastState = (/** @type {typeof target} */ created) =>
+        getRequiredValue(
+          created.emitted.filter((event) => event.event === "boardstate").pop(),
+        ).payload;
+      assert.equal(lastState(secretPeer).canEdit, true);
+      assert.equal(lastState(ipPeer).canEdit, true);
       const targetName = socketTest
         .getBoardUserMap(boardName)
         .get(target.socket.id)?.name;
@@ -2994,20 +3035,6 @@ test("active ban details sync on connect and only permanent moderators can unban
       ]);
       assert.equal(bans[0].expiresAt - bans[0].bannedAt, 900_000);
       const banId = bans[0].id;
-      const secretPeer = await connect({
-        id: "ban-secret-peer",
-        remoteAddress: "203.0.113.4",
-        headers: withUserSecretCookie(targetSecret),
-      });
-      const ipPeer = await connect({
-        id: "ban-ip-peer",
-        remoteAddress: "203.0.113.3",
-        headers: withUserSecretCookie("cccccccccccccccccccccccccccccccf"),
-      });
-      const lastState = (/** @type {typeof target} */ created) =>
-        getRequiredValue(
-          created.emitted.filter((event) => event.event === "boardstate").pop(),
-        ).payload;
       assert.equal(lastState(secretPeer).canEdit, false);
       assert.equal(lastState(ipPeer).canEdit, false);
       assert.deepEqual(

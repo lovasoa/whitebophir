@@ -10,6 +10,7 @@ const {
   createConfig,
   createSocket,
   loadBoardData,
+  loadSockets,
   withBoardHistoryDir,
   withEnv,
 } = require("./test_helpers.js");
@@ -1176,7 +1177,7 @@ test("BoardData.load rejects unreadable boards instead of publishing empty state
     const config = createConfig({ HISTORY_DIR: historyDir });
     const file = path.join(historyDir, "board-broken.svg");
     const primary = buildStoredSvg().replace(/<\/g>.*$/, "");
-    const { __test: sockets } = require("../server/socket/index.mjs");
+    const { __test: sockets, moderation } = await loadSockets(config);
     const socket = /** @type {any} */ (
       createSocket({ query: { board: "broken" } }).socket
     );
@@ -1199,6 +1200,7 @@ test("BoardData.load rejects unreadable boards instead of publishing empty state
       true,
     );
     sockets.resetRateLimitMaps();
+    moderation.close();
     const empty = await loadBoard(BoardData, "new", config);
     assert.equal(empty.loadSource, "empty");
     assert.equal(empty.authoritativeItemCount(), 0);

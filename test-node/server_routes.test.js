@@ -5,6 +5,9 @@ const os = require("node:os");
 const path = require("node:path");
 const jsonwebtoken = require("jsonwebtoken");
 const packageJson = require("../package.json");
+const {
+  openModerationStore,
+} = require("../server/persistence/moderation_store.mjs");
 
 const {
   closeServer,
@@ -128,6 +131,21 @@ function getSingleSetCookie(headers) {
  */
 function boardSvgFile(historyDir, name) {
   return path.join(historyDir, `board-${name}.svg`);
+}
+
+/** @param {string} historyDir @param {string} board @param {string} userSecret */
+function seedBan(historyDir, board, userSecret) {
+  const moderation = openModerationStore(historyDir);
+  try {
+    moderation.addBan(
+      board,
+      { userSecret, ip: "", name: "Banned visitor" },
+      Date.now(),
+      900_000,
+    );
+  } finally {
+    moderation.close();
+  }
 }
 
 /**
@@ -1144,9 +1162,7 @@ test("board page Vary headers include Cookie for non-default board shells", asyn
   const dirs = await createServerDirs();
   const moderatorSecret = "dddddddddddddddddddddddddddddddd";
   const bannedSecret = "cccccccccccccccccccccccccccccccc";
-  const bans = require(
-    path.join(__dirname, "..", "server", "socket", "bans.mjs"),
-  );
+  seedBan(dirs.historyDir, "banned-vary", bannedSecret);
   await fs.writeFile(
     boardSvgFile(dirs.historyDir, "readonly-vary"),
     '<svg id="canvas" xmlns="http://www.w3.org/2000/svg" version="1.1" width="5000" height="5000" data-wbo-format="whitebophir-svg-v2" data-wbo-seq="2" data-wbo-readonly="true"><defs id="defs"></defs><g id="drawingArea"></g><g id="cursors"></g></svg>',
@@ -1162,9 +1178,6 @@ test("board page Vary headers include Cookie for non-default board shells", asyn
     }),
   );
   try {
-    bans.resetBans();
-    bans.banBoardUser("banned-vary", bannedSecret, null, Date.now());
-
     const defaultResponse = await request(app, "/boards/default-vary");
     const moderatorResponse = await request(app, "/boards/moderator-vary", {
       cookie: `wbo-user-secret-v1=${moderatorSecret}`,
@@ -1219,7 +1232,6 @@ test("board page Vary headers include Cookie for non-default board shells", asyn
       "Cookie",
     ]);
   } finally {
-    bans.resetBans();
     await closeServer(app);
   }
 });
@@ -1711,24 +1723,22 @@ test("moderator-required boards render read-only before connecting, without affe
 
 test("banned users get a read-only board page while other visitors do not", async () => {
   const dirs = await createServerDirs();
-  const bans = require(
-    path.join(__dirname, "..", "server", "socket", "bans.mjs"),
-  );
   const bannedSecret = "cccccccccccccccccccccccccccccccc";
+  seedBan(dirs.historyDir, "ban-http-render", bannedSecret);
   const app = await createTestServer(
     createServerConfig(dirs, { WEBROOT: CLIENT_WEBROOT }),
   );
   try {
-    bans.banBoardUser("ban-http-render", bannedSecret, null, Date.now());
-
+    const visitorResponse = await request(app, "/boards/ban-http-render");
     const bannedResponse = await request(app, "/boards/ban-http-render", {
       cookie: `wbo-user-secret-v1=${bannedSecret}`,
+      "If-None-Match": String(visitorResponse.headers.etag),
     });
-    const visitorResponse = await request(app, "/boards/ban-http-render");
 
     // The banned user can still view the board, but the served HTML is
     // read-only: no edit capability and no drawing tools in the toolbar.
     assert.equal(bannedResponse.statusCode, 200);
+    assert.equal(bannedResponse.headers.etag, undefined);
     const bannedBoardState = parseRenderedBoardState(bannedResponse.body);
     const { accessRefreshAfterMs, ...bannedCapabilities } = bannedBoardState;
     assert.deepEqual(bannedCapabilities, {
@@ -1762,7 +1772,6 @@ test("banned users get a read-only board page while other visitors do not", asyn
     });
     assert.match(visitorResponse.body, /toolID-pencil/);
   } finally {
-    bans.resetBans();
     await closeServer(app);
   }
 });

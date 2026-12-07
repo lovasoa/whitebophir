@@ -12,7 +12,7 @@ const { logger } = observability;
 const RUNTIME_DIR = path.dirname(fileURLToPath(import.meta.url));
 const BUNDLED_WEBROOT = path.resolve(RUNTIME_DIR, "../../client-data");
 
-/** @import { HttpResponse, ServerConfig, ServerRuntime } from "../../types/server-runtime.d.ts" */
+/** @import { HttpResponse, ModerationStore, ServerConfig, ServerRuntime } from "../../types/server-runtime.d.ts" */
 
 /**
  * Reads the trusted startup-only HTML snippet inserted into rendered pages.
@@ -108,9 +108,10 @@ function createSingleRootStaticFileServer(config, root) {
  * Builds the cold, request-independent dependencies shared by HTTP routes.
  *
  * @param {ServerConfig} config
+ * @param {ModerationStore} moderation
  * @returns {ServerRuntime}
  */
-function createServerRuntime(config) {
+function createServerRuntime(config, moderation) {
   const htmlHeadSnippet = readHtmlHeadSnippet(config);
   const fileserver = createStaticFileServer(config);
   const errorTemplate = new templating.Template(
@@ -140,6 +141,7 @@ function createServerRuntime(config) {
   );
   return {
     config,
+    moderation,
     fileserver,
     errorPage: errorTemplate,
     boardTemplate,

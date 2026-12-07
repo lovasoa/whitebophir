@@ -2,6 +2,7 @@ import * as socketIO from "socket.io";
 import { SocketEvents } from "../../client-data/js/socket_events.js";
 import { requiresOnlineModerator } from "../auth/board_capabilities.mjs";
 import { BoardData } from "../board/data.mjs";
+import { clearSaveTimeout, hasDirtyItems } from "../board/data_persistence.mjs";
 import {
   deleteLoadedBoard,
   discardPinnedReplayBaselinesBefore,
@@ -12,8 +13,8 @@ import {
   resetBoardRegistry,
   setLoadedBoard,
 } from "../board/registry.mjs";
+import { getBoardSession } from "../board/session.mjs";
 import observability from "../observability/index.mjs";
-import { listActiveBans, resetBans, unbanBoardUser } from "./bans.mjs";
 import {
   boardMutationTraceAttributes,
   handleBroadcastWriteMessage,
@@ -26,7 +27,6 @@ import {
   normalizeBroadcastData,
 } from "./policy.mjs";
 import {
-  boardModeratorExpiresAt,
   boardUserDebugFields,
   buildUserId,
   buildUserName,
@@ -38,9 +38,11 @@ import {
   emitUserUpdatedToBoard,
   ensureBoardUser,
   getBoardUserMap,
+  nextModeratorExpiry,
   removeBoardUser,
   resetBoardUserMaps,
   updateBoardUserCapabilities,
+  updateModeratorPresence,
 } from "./presence.mjs";
 import {
   consumeFixedWindowRateLimit,
@@ -64,14 +66,13 @@ import {
 } from "./reports.mjs";
 import { getSocketUserSecret } from "./request.mjs";
 import { handleSetTemporaryModeratorMessage } from "./temporary_moderator_actions.mjs";
-import { resetTemporaryModerators } from "./temporary_moderators.mjs";
 import { handleTurnstileTokenMessage } from "./turnstile.mjs";
 
 const { Server } = socketIO;
 const { logger, metrics, tracing } = observability;
 const HIDDEN_TAB_TIMEOUT_MS = 15 * 60 * 1000;
 
-/** @import { AppSocket, MessageData, NormalizedMessageData, ServerConfig, SetTemporaryModeratorPayload, TurnstileAckCallback } from "../../types/server-runtime.d.ts" */
+/** @import { AppSocket, MessageData, ModerationStore, NormalizedMessageData, ServerConfig, SetTemporaryModeratorPayload, TurnstileAckCallback } from "../../types/server-runtime.d.ts" */
 /** @typedef {{type: number, fromSeq: number, seq: number, _children: NormalizedMessageData[]}} ConnectionReplayBatch */
 /** @typedef {{ok: true, boardName: string, board: BoardData, baselineSeq: number, latestSeq: number, minReplayableSeq: number, replayBatch: ConnectionReplayBatch, outcome: "empty" | "replayed"} | {ok: false, reason: string, boardName?: string, baselineSeq?: number, latestSeq?: number, minReplayableSeq?: number, error?: unknown}} ConnectionReplayBootstrap */
 /** @type {Map<string, AppSocket>} */
@@ -81,7 +82,7 @@ const syncedPersistentSockets = new Set();
 /** @type {Map<string, ReturnType<typeof setTimeout>>} */
 const banExpiryTimers = new Map();
 /** @type {Map<string, ReturnType<typeof setTimeout>>} */
-const moderationExpiryTimers = new Map();
+const grantExpiryTimers = new Map();
 let connectedUsersTotal = 0;
 let invalidIpSourceLogged = false;
 /** @type {import("socket.io").Server | undefined} */
@@ -182,7 +183,7 @@ function detachBoardSockets(board) {
   }
   clearBoardUsers(board.name);
   clearBoardBanExpiryTimer(board.name);
-  clearBoardModerationTimer(board.name);
+  clearBoardGrantExpiryTimer(board.name);
   /** @type {AppSocket[]} */
   const sockets = [];
   for (const socketId of socketIds) {
@@ -280,13 +281,16 @@ function getActiveSocket(socketId) {
 
 /**
  * Publishes public ban details and schedules the next expiry without polling.
- * @param {string} boardName
+ * @param {BoardData} board
+ * @param {ServerConfig} config
+ * @param {ModerationStore} moderation
  * @returns {void}
  */
-function emitBoardBans(boardName) {
+function emitBoardBans(board, config, moderation) {
+  const boardName = board.name;
   clearBoardBanExpiryTimer(boardName);
   const now = Date.now();
-  const bans = listActiveBans(boardName, now);
+  const bans = moderation.listBans(boardName, now);
   let hasListeners = false;
   for (const user of getBoardUserMap(boardName).values()) {
     const socket = activeSockets.get(user.socketId);
@@ -295,9 +299,15 @@ function emitBoardBans(boardName) {
     socket.emit(SocketEvents.ACTIVE_BANS, bans);
   }
   if (!hasListeners || bans.length === 0) return;
-  const nextExpiry = Math.min(...bans.map((ban) => ban.expiresAt));
+  const nextExpiry = bans.reduce(
+    (first, ban) => Math.min(first, ban.expiresAt),
+    Infinity,
+  );
   const timer = setTimeout(
-    () => emitBoardBans(boardName),
+    wrapSocketEventHandler(() => {
+      refreshBoardAccess(board, config, moderation);
+      emitBoardBans(board, config, moderation);
+    }),
     Math.max(1, nextExpiry - now),
   );
   timer.unref?.();
@@ -314,79 +324,84 @@ function clearBoardBanExpiryTimer(boardName) {
 function clearAccessExpiryTimers() {
   for (const timer of banExpiryTimers.values()) clearTimeout(timer);
   banExpiryTimers.clear();
-  for (const timer of moderationExpiryTimers.values()) clearTimeout(timer);
-  moderationExpiryTimers.clear();
+  for (const timer of grantExpiryTimers.values()) clearTimeout(timer);
+  grantExpiryTimers.clear();
 }
 
 /** @param {string} boardName */
-function clearBoardModerationTimer(boardName) {
-  const timer = moderationExpiryTimers.get(boardName);
+function clearBoardGrantExpiryTimer(boardName) {
+  const timer = grantExpiryTimers.get(boardName);
   if (timer) clearTimeout(timer);
-  moderationExpiryTimers.delete(boardName);
+  grantExpiryTimers.delete(boardName);
 }
 
-/** Coverage is ephemeral; never persist this pause as the board's readonly flag.
- * @param {BoardData} board @param {ServerConfig} config
+/** @param {BoardData} board @param {ServerConfig} config
+ * @param {ModerationStore} moderation @param {boolean} [moderationChanged]
  */
-function refreshBoardModeration(board, config) {
-  if (!requiresOnlineModerator(config, board.name)) return;
-  clearBoardModerationTimer(board.name);
-  const users = getBoardUserMap(board.name);
-  for (const user of users.values()) {
+function refreshBoardAccess(
+  board,
+  config,
+  moderation,
+  moderationChanged = false,
+) {
+  const members = [];
+  for (const user of getBoardUserMap(board.name).values()) {
     const socket = activeSockets.get(user.socketId);
     if (!socket || !socket.rooms.has(board.name)) continue;
-    const state = boardPermissionsForSocket(
+    if (moderationChanged)
+      socket.boardPermissionContext?.invalidateModeration();
+    const permissions = boardPermissionsForSocket(
       config,
       board.name,
       socket,
-    ).boardState(board);
-    const changed = updateBoardUserCapabilities(board.name, user, state);
+      moderation,
+    );
+    members.push({ user, socket, permissions });
+  }
+  if (moderationChanged) {
+    // Board-wide coverage must reflect the new grant before reporting anyone's access.
+    for (const { socket, permissions } of members) {
+      updateModeratorPresence(
+        board.name,
+        socket.id,
+        permissions.moderatorExpiresAt(),
+      );
+    }
+  }
+  for (const { user, socket, permissions } of members) {
+    if (!permissions.canOpen()) {
+      socket.disconnect(true);
+      continue;
+    }
+    const state = permissions.boardState(board);
+    const changed = updateBoardUserCapabilities(user, state);
     socket.emit(SocketEvents.BOARDSTATE, state);
     if (changed) emitUserUpdatedToBoard(socket, board.name, user);
   }
-  const expiresAt = boardModeratorExpiresAt(board.name);
-  if (expiresAt > 0 && Number.isFinite(expiresAt)) {
-    const timer = setTimeout(
-      () => refreshBoardModeration(board, config),
-      Math.max(1, expiresAt - Date.now()),
-    );
-    timer.unref?.();
-    moderationExpiryTimers.set(board.name, timer);
-  }
+  scheduleGrantExpiry(board, config, moderation);
 }
 
-/**
- * Re-emits authoritative access and presence for every tab sharing an identity.
- * @param {string} boardName
- * @param {string} userSecret
- * @param {ServerConfig} config
- * @param {string} [ip]
- * @returns {Promise<void>}
- */
-async function refreshUserAccess(boardName, userSecret, config, ip) {
-  if (!userSecret && !ip) return;
-  const boardPromise = getLoadedBoard(boardName);
-  if (!boardPromise) return;
-  const board = await boardPromise;
-  const users = getBoardUserMap(boardName);
-  for (const user of users.values()) {
-    if (
-      !(userSecret && user.userSecret === userSecret) &&
-      !(ip && user.ip === ip)
-    )
-      continue;
-    const targetSocket = activeSockets.get(user.socketId);
-    if (!targetSocket || !targetSocket.rooms.has(boardName)) continue;
-    const boardState = boardPermissionsForSocket(
-      config,
-      boardName,
-      targetSocket,
-    ).boardState(board);
-    updateBoardUserCapabilities(boardName, user, boardState);
-    targetSocket.emit(SocketEvents.BOARDSTATE, boardState);
-    emitUserUpdatedToBoard(targetSocket, boardName, user);
+/** @param {BoardData} board @param {ServerConfig} config @param {ModerationStore} moderation */
+function scheduleGrantExpiry(board, config, moderation) {
+  clearBoardGrantExpiryTimer(board.name);
+  const now = Date.now();
+  const nextExpiry = nextModeratorExpiry(board.name, now);
+  if (!Number.isFinite(nextExpiry)) return;
+  const timer = setTimeout(
+    wrapSocketEventHandler(() => refreshBoardAccess(board, config, moderation)),
+    Math.max(1, nextExpiry - now),
+  );
+  timer.unref?.();
+  grantExpiryTimers.set(board.name, timer);
+}
+
+/** @param {BoardData} board @param {ServerConfig} config @param {ModerationStore} moderation */
+function moderatorPresenceChanged(board, config, moderation) {
+  if (requiresOnlineModerator(config, board.name)) {
+    refreshBoardAccess(board, config, moderation);
+  } else {
+    scheduleGrantExpiry(board, config, moderation);
   }
-  refreshBoardModeration(board, config);
 }
 
 /**
@@ -470,9 +485,11 @@ function resolveClientIp(socket, boardName, config) {
 /**
  * @param {any} app
  * @param {ServerConfig} config
+ * @param {ModerationStore} moderation
  * @returns {Promise<import("socket.io").Server>}
  */
-async function startIO(app, config) {
+async function startIO(app, config, moderation) {
+  shuttingDown = false;
   io = new Server(app, { path: "/socket.io" });
   io.engine.use(limitSocketHandshakes(config));
   io.use(
@@ -483,6 +500,7 @@ async function startIO(app, config) {
       prepareConnectionReplay(
         socket,
         config,
+        moderation,
         getBoard,
         dropLoadedBoardInstance,
         boardDebugFields,
@@ -503,7 +521,7 @@ async function startIO(app, config) {
   io.on(
     "connection",
     wrapSocketEventHandler(function onConnection(socket) {
-      return handleSocketConnection(socket, config);
+      return handleSocketConnection(socket, config, moderation);
     }, "connection"),
   );
   return io;
@@ -524,6 +542,7 @@ function getBoard(name, config) {
     }
     return loadedBoard;
   } else {
+    if (shuttingDown) throw new Error("Server is shutting down");
     const board = BoardData.load(name, config)
       .then((loaded) => {
         /**
@@ -568,9 +587,10 @@ const socketBroadcastRuntime = {
  * @param {AppSocket} socket
  * @param {ConnectionReplayBootstrap & {ok: true}} replay
  * @param {ServerConfig} config
+ * @param {ModerationStore} moderation
  * @returns {Promise<void>}
  */
-async function bootstrapSocketBoard(socket, replay, config) {
+async function bootstrapSocketBoard(socket, replay, config, moderation) {
   const { board, boardName } = replay;
   const replayCount = replay.replayBatch._children.length;
   return tracing.withActiveSpan(
@@ -595,11 +615,21 @@ async function bootstrapSocketBoard(socket, replay, config) {
       }
       // Capabilities the joining socket has on this board. Reused both as the
       // socket's own BOARDSTATE and as the capabilities other users see for it.
-      const permissions = boardPermissionsForSocket(config, boardName, socket);
+      const permissions = boardPermissionsForSocket(
+        config,
+        boardName,
+        socket,
+        moderation,
+      );
       const boardState = permissions.boardState(board);
       const wasJoined = board.users.has(socket.id);
       board.users.add(socket.id);
       if (!wasJoined || !getBoardUserMap(boardName).has(socket.id)) {
+        updateModeratorPresence(
+          boardName,
+          socket.id,
+          permissions.moderatorExpiresAt(),
+        );
         const user = ensureBoardUser(
           socket,
           boardName,
@@ -628,13 +658,14 @@ async function bootstrapSocketBoard(socket, replay, config) {
           "wbo.socket.replay.count": replayCount,
         });
       }
-      if (boardState.canBan) refreshBoardModeration(board, config);
+      if (boardState.canBan)
+        moderatorPresenceChanged(board, config, moderation);
       socket.emit(SocketEvents.BOARDSTATE, permissions.boardState(board));
       syncedPersistentSockets.delete(socket.id);
       socket.emit(SocketEvents.BROADCAST, replay.replayBatch);
       syncedPersistentSockets.add(socket.id);
       // Refresh every peer: a connection can arrive before a due expiry callback.
-      emitBoardBans(boardName);
+      emitBoardBans(board, config, moderation);
       tracing.setActiveSpanAttributes({
         "wbo.socket.replay.outcome": replay.outcome,
         "wbo.socket.replay.count": replayCount,
@@ -649,8 +680,9 @@ async function bootstrapSocketBoard(socket, replay, config) {
  * Executes on every new connection
  * @param {AppSocket} socket
  * @param {ServerConfig} config
+ * @param {ModerationStore} moderation
  */
-async function handleSocketConnection(socket, config) {
+async function handleSocketConnection(socket, config, moderation) {
   const replayBootstrap = /** @type {ConnectionReplayBootstrap | undefined} */ (
     socket.replayBootstrap
   );
@@ -660,6 +692,7 @@ async function handleSocketConnection(socket, config) {
       : await prepareConnectionReplay(
           socket,
           config,
+          moderation,
           getBoard,
           dropLoadedBoardInstance,
           boardDebugFields,
@@ -669,10 +702,28 @@ async function handleSocketConnection(socket, config) {
     socket.disconnect(true);
     return;
   }
-  const boardName = replay.boardName;
+  const { board, boardName } = replay;
+  if (shuttingDown) {
+    socket.disconnect(true);
+    return;
+  }
+  // The handshake may have waited on disk while a grant was revoked.
+  socket.boardPermissionContext?.invalidateModeration();
+  if (
+    !boardPermissionsForSocket(config, boardName, socket, moderation).canOpen()
+  ) {
+    rejectSocketRequest(socket, "connection", "access_forbidden");
+    socket.disconnect(true);
+    return;
+  }
   activeSockets.set(socket.id, socket);
   updateActiveSocketConnectionsGauge();
   metrics.recordSocketConnection("connected");
+
+  function publishBansChanged() {
+    refreshBoardAccess(board, config, moderation, true);
+    emitBoardBans(board, config, moderation);
+  }
 
   // The browser only reports transitions. It need not run a timer while hidden.
   let hiddenTabTimer =
@@ -757,6 +808,7 @@ async function handleSocketConnection(socket, config) {
           data,
           now,
           config,
+          moderation,
           socketBroadcastRuntime,
         );
       }
@@ -799,10 +851,11 @@ async function handleSocketConnection(socket, config) {
             boardName: normalizedName,
             message,
             config,
+            moderation,
             now: Date.now(),
             getActiveSocket,
             closeSocket: closeReportedSocket,
-            onBansChanged: () => emitBoardBans(boardName),
+            onBansChanged: publishBansChanged,
           });
         },
       );
@@ -812,7 +865,7 @@ async function handleSocketConnection(socket, config) {
   onSocketEvent(
     socket,
     SocketEvents.UNBAN_USER,
-    async function onUnbanUser(/** @type {unknown} */ message) {
+    function onUnbanUser(/** @type {unknown} */ message) {
       if (
         !message ||
         typeof message !== "object" ||
@@ -821,18 +874,21 @@ async function handleSocketConnection(socket, config) {
         typeof message.banId !== "string" ||
         message.banId.length !== 36 ||
         !socket.rooms.has(boardName) ||
-        !boardPermissionsForSocket(config, boardName, socket).canUnban()
+        !boardPermissionsForSocket(
+          config,
+          boardName,
+          socket,
+          moderation,
+        ).canUnban()
       )
         return;
-      const removed = unbanBoardUser(boardName, message.banId, Date.now());
-      if (!removed) return;
-      emitBoardBans(boardName);
-      await refreshUserAccess(
+      const removed = moderation.revokeBan(
         boardName,
-        removed.userSecret,
-        config,
-        removed.ip,
+        message.banId,
+        Date.now(),
       );
+      if (!removed) return;
+      publishBansChanged();
     },
   );
 
@@ -847,10 +903,11 @@ async function handleSocketConnection(socket, config) {
         boardName,
         message,
         config,
+        moderation,
         now: Date.now(),
         getActiveSocket,
-        refreshUserAccess: (targetBoardName, userSecret) =>
-          refreshUserAccess(targetBoardName, userSecret, config),
+        refreshAccess: () =>
+          refreshBoardAccess(board, config, moderation, true),
       });
     },
   );
@@ -882,7 +939,8 @@ async function handleSocketConnection(socket, config) {
                 );
               }
               const removed = board.users.delete(socket.id);
-              if (wasModerator) refreshBoardModeration(board, config);
+              if (wasModerator && !shuttingDown)
+                moderatorPresenceChanged(board, config, moderation);
               const userCount = board.users.size;
               if (removed) {
                 connectedUsersTotal = Math.max(0, connectedUsersTotal - 1);
@@ -899,7 +957,7 @@ async function handleSocketConnection(socket, config) {
               }
               if (userCount === 0) {
                 clearBoardBanExpiryTimer(room);
-                clearBoardModerationTimer(room);
+                clearBoardGrantExpiryTimer(room);
                 if (!shuttingDown) unloadBoard(room);
               }
             }
@@ -909,7 +967,7 @@ async function handleSocketConnection(socket, config) {
     },
   );
 
-  await bootstrapSocketBoard(socket, replay, config);
+  await bootstrapSocketBoard(socket, replay, config, moderation);
 }
 
 /**
@@ -917,6 +975,7 @@ async function handleSocketConnection(socket, config) {
  * @param {string} boardName
  **/
 async function unloadBoard(boardName) {
+  if (shuttingDown) return;
   const loadedBoard = getLoadedBoard(boardName);
   if (loadedBoard) {
     return tracing.withRecordingActiveSpan(
@@ -930,18 +989,20 @@ async function unloadBoard(boardName) {
       async function traceBoardUnload() {
         const startedAt = Date.now();
         const board = await loadedBoard;
+        if (shuttingDown) return;
         if (logger.isEnabled("debug")) {
           logger.debug("board.unload_started", boardDebugFields(board));
         }
         try {
           const saveResult = await board.save();
+          if (shuttingDown) return;
           if (saveResult.status === "stale") {
             if (logger.isEnabled("debug")) {
               logger.debug("board.unload_stale", boardDebugFields(board));
             }
             return;
           }
-          if (saveResult.status === "failed" && !shuttingDown) {
+          if (saveResult.status === "failed") {
             logger.warn(
               "board.unload_aborted_save_failed",
               boardDebugFields(board),
@@ -972,8 +1033,9 @@ async function unloadBoard(boardName) {
                 nextReplayPinExpiry - Date.now(),
               );
               setTimeout(() => {
-                void unloadBoard(boardName);
-              }, retryDelayMs);
+                if (getLoadedBoard(boardName) === loadedBoard)
+                  void unloadBoard(boardName);
+              }, retryDelayMs).unref();
             }
             if (logger.isEnabled("debug")) {
               logger.debug(
@@ -1024,6 +1086,28 @@ async function unloadBoard(boardName) {
 }
 
 /**
+ * @param {BoardData} board
+ */
+async function saveBoardForShutdown(board) {
+  await getBoardSession(board).drain();
+  clearSaveTimeout(board);
+  let result;
+  try {
+    result = await board.save();
+  } catch (error) {
+    logger.warn("board.shutdown_save_retry", { board: board.name, error });
+  }
+  if (!result || result.status === "failed") result = await board.save();
+  if (
+    result.status === "failed" ||
+    board.getSeq() !== board.getPersistedSeq() ||
+    hasDirtyItems(board)
+  ) {
+    throw new Error(`Final SVG save returned ${result.status}`);
+  }
+}
+
+/**
  * Persist and unload every loaded board.
  * @returns {Promise<void>}
  */
@@ -1037,16 +1121,29 @@ async function shutdownBoards() {
     currentIo.engine.close();
   }
   const loadedBoards = listLoadedBoards();
-  await Promise.all(
+  const results = await Promise.allSettled(
     loadedBoards.map(async (boardName) => {
-      const board = await /** @type {Promise<BoardData>} */ (
-        getLoadedBoard(boardName)
-      );
-      board.users.clear();
-      return unloadBoard(boardName);
+      const board = await getLoadedBoard(boardName);
+      if (!board) return;
+      try {
+        await saveBoardForShutdown(board);
+      } finally {
+        board.dispose();
+      }
     }),
   );
   resetBoardRegistry();
+  const failures = results.flatMap((result, index) => {
+    if (result.status === "fulfilled") return [];
+    const board = loadedBoards[index];
+    logger.error("board.shutdown_save_failed", { board, error: result.reason });
+    return [board];
+  });
+  if (failures.length > 0) {
+    throw new Error(
+      `Could not save boards on shutdown: ${failures.join(", ")}`,
+    );
+  }
 }
 
 export const __test = {
@@ -1075,8 +1172,9 @@ export const __test = {
   handleSocketConnection: function handleSocketConnectionForTest(
     /** @type {AppSocket} */ socket,
     /** @type {ServerConfig} */ config,
+    /** @type {ModerationStore} */ moderation,
   ) {
-    return handleSocketConnection(socket, config);
+    return handleSocketConnection(socket, config, moderation);
   },
   consumeFixedWindowRateLimit,
   countDestructiveActions,
@@ -1089,10 +1187,12 @@ export const __test = {
   prepareConnectionReplay: function prepareConnectionReplayForTest(
     /** @type {AppSocket} */ socket,
     /** @type {ServerConfig} */ config,
+    /** @type {ModerationStore} */ moderation,
   ) {
     return prepareConnectionReplay(
       socket,
       config,
+      moderation,
       getBoard,
       dropLoadedBoardInstance,
       boardDebugFields,
@@ -1111,8 +1211,6 @@ export const __test = {
   resetRateLimitMaps: function resetRateLimitMaps() {
     resetSocketRateLimitMaps();
     clearAccessExpiryTimers();
-    resetBans();
-    resetTemporaryModerators();
     resetBoardUserMaps();
     activeSockets.clear();
     syncedPersistentSockets.clear();
