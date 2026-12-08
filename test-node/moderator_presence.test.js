@@ -19,7 +19,7 @@ const {
 } = require("../client-data/tools/manifest.js");
 const {
   getBoardUser,
-  hasOnlineModerator,
+  hasModerationCoverage,
 } = require("../server/socket/presence.mjs");
 
 const boardName = "moderated";
@@ -59,10 +59,10 @@ test("moderator-required boards are opt-in, canonicalized and validated at start
   );
 });
 
-test("last moderator departure blocks persistent writes, not cursors or other boards", async () => {
+test("old timer coverage follows ban expiry, grant expiry and disconnects", async (t) => {
   await createSocketScenario(
     { boardName, config },
-    async ({ connect, invoke, getLoadedBoard }) => {
+    async ({ connect, invoke, getLoadedBoard, moderation }) => {
       const visitor = await connect({ id: "visitor" });
       const board = await getLoadedBoard(boardName);
       assert.equal(boardState(visitor).moderationUnavailable, true);
@@ -92,17 +92,56 @@ test("last moderator departure blocks persistent writes, not cursors or other bo
       assert.equal(visitor.broadcasted.slice(-1)[0]?.event, "broadcast");
       assert.equal(board.getSeq(), 0);
 
-      const first = await connect({ id: "mod-1", ...moderator });
-      const second = await connect({ id: "mod-2", ...moderator });
+      const oldTimerSecret = "dddddddddddddddddddddddddddddddd";
+      const oldTimerIp = "203.0.113.20";
+      const now = Date.now();
+      for (
+        let days = 1;
+        days <= USER_GROUPS[UserGroup.OLD_TIMER].activeDays;
+        days++
+      ) {
+        moderation.recordConnection(
+          boardName,
+          oldTimerSecret,
+          "",
+          now - days * 86_400_000,
+        );
+      }
+      const durationMs = 900_000;
+      t.mock.timers.enable({ apis: ["Date", "setTimeout"], now });
+      moderation.addBan(
+        boardName,
+        { userSecret: "", ip: oldTimerIp, name: "Shared address" },
+        now,
+        durationMs,
+      );
+      const oldTimer = await connect({
+        id: "old-timer",
+        headers: { cookie: `wbo-user-secret-v1=${oldTimerSecret}` },
+        remoteAddress: oldTimerIp,
+      });
+      assert.equal(boardState(oldTimer).group, UserGroup.OLD_TIMER);
+      assert.equal(boardState(oldTimer).canClear, false);
+      assert.equal(boardState(visitor).canEdit, false);
+      t.mock.timers.tick(durationMs);
       assert.equal(boardState(visitor).canEdit, true);
-      assert.equal(boardState(first).canEdit, true);
+      assert.equal(boardState(visitor).canUseRestrictedTools, undefined);
       assert.equal(boardState(visitor).readonly, false);
       await invoke(visitor, "broadcast", create);
       assert.equal(board.getSeq(), 1);
-      await invoke(first, "disconnecting", "transport close");
+
+      const permanent = await connect({ id: "moderator", ...moderator });
+      await invoke(permanent, "set_temporary_moderator", {
+        socketId: oldTimer.socket.id,
+        durationMs,
+      });
+      assert.equal(boardState(oldTimer).group, UserGroup.MODERATOR);
+      await invoke(permanent, "disconnecting", "transport close");
+      t.mock.timers.tick(durationMs);
+      assert.equal(boardState(oldTimer).group, UserGroup.OLD_TIMER);
       assert.equal(boardState(visitor).canEdit, true);
-      await invoke(second, "disconnecting", "transport close");
-      assert.equal(hasOnlineModerator(boardName), false);
+      await invoke(oldTimer, "disconnecting", "transport close");
+      assert.equal(hasModerationCoverage(boardName), false);
       assert.equal(boardState(visitor).canEdit, false);
       await invoke(visitor, "broadcast", {
         tool: Hand.id,
@@ -119,7 +158,8 @@ test("last moderator departure blocks persistent writes, not cursors or other bo
       const other = await connect({ id: "other", query: { board: "other" } });
       assert.equal(boardState(other).canEdit, true);
       assert.equal(boardState(other).moderationUnavailable, undefined);
-      assert.equal(hasOnlineModerator("other"), false);
+      assert.equal(hasModerationCoverage("other"), false);
+      t.mock.timers.reset();
     },
   );
 });
@@ -199,7 +239,7 @@ test("a connection promotes all identity tabs and restricts text and deletes whi
       assert.equal(boardState(regular).group, UserGroup.REGULAR);
       assert.equal(boardState(tab).canBan, true);
       assert.equal(boardState(tab).canClear, false);
-      assert.equal(hasOnlineModerator(boardName), false);
+      assert.equal(hasModerationCoverage(boardName), false);
       await invoke(tab, "broadcast", { ...text, id: "another-text" });
       assert.ok(board.board["another-text"]);
       await invoke(tab, "broadcast", erased);
@@ -258,7 +298,7 @@ test("temporary moderation covers a board only until expiry, without another cli
       });
       assert.equal(board.getSeq(), 1);
       t.mock.timers.tick(900_000);
-      assert.equal(hasOnlineModerator(boardName), false);
+      assert.equal(hasModerationCoverage(boardName), false);
       assert.equal(boardState(visitor).canEdit, false);
       assert.deepEqual(temporary.socket.disconnectCalls, [true]);
       await invoke(visitor, "broadcast", {

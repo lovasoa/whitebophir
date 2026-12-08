@@ -57,7 +57,7 @@ state after rejection. These layers solve different consistency problems.
 metadata, normalization primitives, rate-limit math, and moderation rules with
 the server. Browser checks improve interaction; they do not authorize writes.
 Sockets cache moderation and reputation, refreshing them on decisions and rank
-changes. Moderator coverage comes from live sockets.
+changes. Live 🌷 or 🌸 sockets keep moderated boards writable.
 
 **Staged boot protects interaction latency.** The small initial runtime supports
 viewport restoration and pan. Full runtime hydration and lazy tool loading add

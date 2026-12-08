@@ -205,12 +205,31 @@ test("moderators do not see the no-moderator notice while their connection is pe
   }
 });
 
-test("selection follows live edit access and cancels an interrupted move", async ({
+test("old timer presence opens editing and departure cancels an interrupted move", async ({
   page,
   boardPage,
   browser,
   server,
 }, testInfo) => {
+  const oldTimerSecret = "33333333333333333333333333333333";
+  const now = Date.now();
+  const store = openModerationStore(server.dataPath);
+  try {
+    for (
+      let days = 1;
+      days < USER_GROUPS[UserGroup.OLD_TIMER].activeDays;
+      days++
+    ) {
+      store.recordConnection(
+        "moderated",
+        oldTimerSecret,
+        "",
+        now - days * 86_400_000,
+      );
+    }
+  } finally {
+    store.close();
+  }
   await server.writeBoard(server.dataPath, "moderated", {
     shape: {
       id: "shape",
@@ -240,19 +259,26 @@ test("selection follows live edit access and cancels an interrupted move", async
   await expect(download).toBeVisible();
   await expect(scaleHandle).toBeHidden();
 
-  const moderator = await browser.newContext();
+  const oldTimer = await browser.newContext();
   let committedTransform: string | null = null;
   try {
-    await moderator.addCookies([
+    await oldTimer.addCookies([
       {
         name: "wbo-user-secret-v1",
-        value: moderatorSecret,
+        value: oldTimerSecret,
         url: server.serverUrl,
       },
     ]);
-    const moderatorBoard = createBoardPage(await moderator.newPage(), server);
-    await moderatorBoard.gotoBoard("moderated");
+    const oldTimerBoard = createBoardPage(await oldTimer.newPage(), server);
+    await oldTimerBoard.gotoBoard("moderated");
     await boardPage.waitForBoardWritable();
+    const coveredShell = await page.request.get(
+      `${server.serverUrl}/boards/moderated`,
+    );
+    await expect(coveredShell).toBeOK();
+    expect(await coveredShell.text()).toMatch(
+      /id="toolID-text"(?![^>]*hidden)[^>]*>/,
+    );
     await expect(scaleHandle).toBeVisible();
     await expect(download).toBeVisible();
     await page.screenshot({
@@ -307,7 +333,7 @@ test("selection follows live edit access and cancels an interrupted move", async
       committedTransform ?? "",
     );
   } finally {
-    await moderator.close();
+    await oldTimer.close();
   }
   await expect(boardPage.tool("rectangle")).toBeHidden();
   await expect(page.locator("#selectionRectOverlay")).toBeHidden();

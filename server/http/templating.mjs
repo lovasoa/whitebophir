@@ -576,6 +576,9 @@ class RulesTemplate extends Template {
       paragraphs: rule.bodyKeys.map((key) => params.translations[key] || key),
     }));
     const formatNumber = new Intl.NumberFormat(params.language).format;
+    const coverageDescription =
+      params.translations.rules_reputation_keeps_board_writable ??
+      TRANSLATIONS.en?.rules_reputation_keeps_board_writable;
     params.reputationGroups = Object.values(USER_GROUPS).flatMap((group) => {
       if (!group.rulesKey) return [];
       const { maxBanDurationMs } = group;
@@ -596,7 +599,10 @@ class RulesTemplate extends Template {
         {
           emoji: group.emoji,
           label: params.translations[group.labelKey],
-          description,
+          description:
+            group.keepsBoardWritable && coverageDescription
+              ? `${description} ${coverageDescription}`
+              : description,
         },
       ];
     });

@@ -5,7 +5,11 @@ import {
   extractMessageSize,
 } from "../../client-data/js/message_shape.js";
 import { getToolId } from "../../client-data/js/message_tool_metadata.js";
-import { groupForUser } from "../../client-data/js/moderation_groups.js";
+import {
+  groupForUser,
+  USER_GROUPS,
+  UserGroup,
+} from "../../client-data/js/moderation_groups.js";
 import { SocketEvents } from "../../client-data/js/socket_events.js";
 import { TOOL_CODE_BY_ID } from "../../client-data/tools/manifest.js";
 import { buildPronounceableName } from "../shared/pronounceable_name.mjs";
@@ -18,6 +22,7 @@ import {
 /** @import { AppSocket, ConnectedUserPayload, NormalizedMessageData, ServerConfig } from "../../types/server-runtime.d.ts" */
 /** @import { AppBoardState } from "../../types/app-runtime.d.ts" */
 /** @import { Group } from "../../client-data/js/moderation_groups.js" */
+/** @import { ModerationPresence } from "../auth/board_capabilities.mjs" */
 /** @typedef {{socketId: string, userId: string, userSecret: string, name: string, ip: string, userAgent: string, language: string, color: string, size: number, lastTool: string, lastSeen: number, joinedAt: number, position: {x: number, y: number}, canEdit: boolean, canClear: boolean, canBan: boolean, group: Group, canGrantTemporaryModerator: boolean}} BoardUser */
 /** @typedef {(socket: AppSocket, boardName: string, config: ServerConfig) => string} ResolveClientIp */
 /** @typedef {Pick<AppBoardState, "canEdit" | "canClear" | "canBan" | "group" | "canGrantTemporaryModerator">} UserCapabilities */
@@ -25,9 +30,11 @@ import {
 /** @type {Map<string, Map<string, BoardUser>>} */
 const boardUsers = new Map();
 
-// Index only moderator candidates: drawing authorization must not scan every viewer.
-/** @type {Map<string, Map<string, number>>} */
-const boardModerators = new Map();
+// Keep coverage checks on the drawing path limited to eligible sockets.
+/** @type {Map<string, Map<string, ModerationPresence>>} */
+const moderationPresenceByBoard = new Map();
+const moderatorKeepsBoardWritable =
+  USER_GROUPS[UserGroup.MODERATOR].keepsBoardWritable;
 
 /** @param {BoardUser} user @param {UserCapabilities} capabilities */
 function updateBoardUserCapabilities(user, capabilities) {
@@ -48,19 +55,26 @@ function updateBoardUserCapabilities(user, capabilities) {
   return changed;
 }
 
-/** @param {string} boardName @param {string} socketId @param {number} expiresAt */
-export function updateModeratorPresence(boardName, socketId, expiresAt) {
-  let moderators = boardModerators.get(boardName);
-  if (expiresAt <= Date.now()) {
-    moderators?.delete(socketId);
-    if (moderators?.size === 0) boardModerators.delete(boardName);
-    return;
+/** Returns whether the socket was added, updated, or removed from the coverage index.
+ * @param {string} boardName @param {string} socketId @param {ModerationPresence} [presence]
+ */
+export function updateModerationPresence(boardName, socketId, presence) {
+  let providers = moderationPresenceByBoard.get(boardName);
+  if (
+    !presence ||
+    (presence.moderatorExpiresAt <= Date.now() &&
+      !Number.isFinite(presence.earnedCoverageStartsAt))
+  ) {
+    const removed = providers?.delete(socketId) ?? false;
+    if (providers?.size === 0) moderationPresenceByBoard.delete(boardName);
+    return removed;
   }
-  if (!moderators) {
-    moderators = new Map();
-    boardModerators.set(boardName, moderators);
+  if (!providers) {
+    providers = new Map();
+    moderationPresenceByBoard.set(boardName, providers);
   }
-  moderators.set(socketId, expiresAt);
+  providers.set(socketId, presence);
+  return true;
 }
 
 /** Returns the next live temporary grant expiry, or Infinity.
@@ -68,17 +82,29 @@ export function updateModeratorPresence(boardName, socketId, expiresAt) {
  */
 export function nextModeratorExpiry(boardName, now) {
   let nextExpiry = Infinity;
-  for (const expiresAt of boardModerators.get(boardName)?.values() || []) {
-    if (expiresAt > now) nextExpiry = Math.min(nextExpiry, expiresAt);
+  for (const { moderatorExpiresAt } of moderationPresenceByBoard
+    .get(boardName)
+    ?.values() || []) {
+    if (moderatorExpiresAt > now)
+      nextExpiry = Math.min(nextExpiry, moderatorExpiresAt);
   }
   return nextExpiry;
 }
 
 /** @param {string} boardName */
-export function hasOnlineModerator(boardName) {
+export function hasModerationCoverage(boardName) {
+  const providers = moderationPresenceByBoard.get(boardName);
+  if (!providers) return false;
   const now = Date.now();
-  for (const expiresAt of boardModerators.get(boardName)?.values() || []) {
-    if (expiresAt > now) return true;
+  for (const {
+    moderatorExpiresAt,
+    earnedCoverageStartsAt,
+  } of providers.values()) {
+    if (
+      (moderatorKeepsBoardWritable && moderatorExpiresAt > now) ||
+      earnedCoverageStartsAt <= now
+    )
+      return true;
   }
   return false;
 }
@@ -176,7 +202,7 @@ function cleanupBoardUserMap(boardName) {
  * @returns {void}
  */
 function clearBoardUsers(boardName) {
-  boardModerators.delete(boardName);
+  moderationPresenceByBoard.delete(boardName);
   const users = boardUsers.get(boardName);
   if (!users) return;
   users.clear();
@@ -275,16 +301,18 @@ function emitUserUpdatedToBoard(socket, boardName, user) {
 /**
  * @param {AppSocket} socket
  * @param {string} boardName
- * @returns {void}
+ * @returns {boolean} Whether the socket had a coverage entry
  */
 function removeBoardUser(socket, boardName) {
-  updateModeratorPresence(boardName, socket.id, 0);
+  const hadPresence = updateModerationPresence(boardName, socket.id);
   const users = boardUsers.get(boardName);
-  if (!users?.delete(socket.id)) return;
-  socket.broadcast.to(boardName).emit(SocketEvents.USER_LEFT, {
-    socketId: socket.id,
-  });
-  cleanupBoardUserMap(boardName);
+  if (users?.delete(socket.id)) {
+    socket.broadcast.to(boardName).emit(SocketEvents.USER_LEFT, {
+      socketId: socket.id,
+    });
+    cleanupBoardUserMap(boardName);
+  }
+  return hadPresence;
 }
 
 /**
@@ -343,7 +371,7 @@ function updateBoardUserFromMessage(socket, boardName, data, now) {
  */
 function resetBoardUserMaps() {
   boardUsers.clear();
-  boardModerators.clear();
+  moderationPresenceByBoard.clear();
 }
 
 export {

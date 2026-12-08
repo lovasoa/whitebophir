@@ -19,7 +19,7 @@ import { publicPath } from "../http/request_url.mjs";
 import observability from "../observability/index.mjs";
 import { streamServedBaseline } from "../persistence/svg_board_store.mjs";
 import { resolveRequestClientIpSafe } from "../socket/policy.mjs";
-import { hasOnlineModerator } from "../socket/presence.mjs";
+import { hasModerationCoverage } from "../socket/presence.mjs";
 
 /** @import { HttpRequest, HttpResponse, ObservedHttpRequest, ServerConfig } from "../../types/server-runtime.d.ts" */
 /** @import { ModerationAccess } from "../persistence/moderation_store.mjs" */
@@ -222,7 +222,7 @@ function boardPermissionsForRequest(ctx, boardName) {
     config,
     boardName,
     userInfo: { token: ctx.url.searchParams.get("token"), userSecret },
-    hasOnlineModerator: () => hasOnlineModerator(boardName),
+    hasModerationCoverage: () => hasModerationCoverage(boardName),
     readModeration: (withReputation) =>
       (access ??= moderation.getAccess(
         boardName,

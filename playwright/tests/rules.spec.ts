@@ -31,8 +31,8 @@ test("the rules explain reputation ranks and limits on a narrow screen", async (
     /🥀 Previously banned.*2 new active days/s,
     /🌱 New user.*2 days/s,
     /🌿 Regular.*10 days.*30 minutes/s,
-    /🌷 Old timer.*100 days.*24 hours/s,
-    /🌸 Moderator.*7 days/s,
+    /🌷 Old timer.*100 days.*24 hours.*lets new visitors draw/s,
+    /🌸 Moderator.*7 days.*lets new visitors draw/s,
   ]);
   await reputation.screenshot({
     path: testInfo.outputPath("reputation-rules.png"),

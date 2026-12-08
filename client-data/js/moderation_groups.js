@@ -13,7 +13,7 @@ export const UserGroup = Object.freeze(
 /** @typedef {typeof UserGroup[keyof typeof UserGroup]} Group */
 
 const minute = 60_000;
-/** @type {Readonly<Record<Group, {emoji: string, labelKey: string, rulesKey?: string, activeDays: number, maxBanDurationMs: number}>>} */
+/** @type {Readonly<Record<Group, {emoji: string, labelKey: string, rulesKey?: string, activeDays: number, maxBanDurationMs: number, keepsBoardWritable?: boolean}>>} */
 export const USER_GROUPS = Object.freeze({
   [UserGroup.PREVIOUSLY_BANNED]: {
     emoji: "🥀",
@@ -48,6 +48,7 @@ export const USER_GROUPS = Object.freeze({
     rulesKey: "rules_reputation_old_timer",
     activeDays: 100,
     maxBanDurationMs: 24 * 60 * minute,
+    keepsBoardWritable: true,
   },
   [UserGroup.MODERATOR]: {
     emoji: "🌸",
@@ -57,6 +58,7 @@ export const USER_GROUPS = Object.freeze({
     maxBanDurationMs: Math.max(
       ...MODERATION_DURATION_OPTIONS.map((option) => option.durationMs),
     ),
+    keepsBoardWritable: true,
   },
 });
 

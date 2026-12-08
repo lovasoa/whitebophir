@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { requiresOnlineModerator } from "../auth/board_capabilities.mjs";
+import { requiresModerationCoverage } from "../auth/board_capabilities.mjs";
 import { getLoadedBoard } from "../board/registry.mjs";
 import observability from "../observability/index.mjs";
 import { readBoardDocumentState } from "../persistence/svg_board_store.mjs";
@@ -198,7 +198,7 @@ function readBoardDocumentForPage(ctx, pageRequest) {
  */
 function boardPageRenderOptions(ctx, boardName, seq, boardState) {
   const { config, boardTemplate } = ctx.runtime;
-  const moderated = requiresOnlineModerator(config, boardName);
+  const moderated = requiresModerationCoverage(config, boardName);
   const options = {
     boardState,
     varyCookie: moderated || boardHtmlVariesByCookie(boardState),

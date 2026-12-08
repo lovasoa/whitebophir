@@ -49,13 +49,13 @@ test("moderator presence is a live write gate, not a replacement for bans, roles
     config,
     boardName: "moderated",
     userInfo: { token: tokenFor(config, { roles: ["editor"] }) },
-    hasOnlineModerator: () => online,
+    hasModerationCoverage: () => online,
   });
   const moderator = forBoard({
     config,
     boardName: "moderated",
     userInfo: { token: tokenFor(config, { roles: ["moderator"] }) },
-    hasOnlineModerator: () => online,
+    hasModerationCoverage: () => online,
   });
   const board = createBoard("moderated", false);
   assert.equal(editor.boardState(board).moderationUnavailable, true);
@@ -74,7 +74,7 @@ test("moderator presence is a live write gate, not a replacement for bans, roles
     config,
     boardName: "moderated",
     userInfo: { token: tokenFor(config, { roles: ["editor"] }) },
-    hasOnlineModerator: () => online,
+    hasModerationCoverage: () => online,
     readModeration: () => ({
       banExpiresAt: Infinity,
       temporaryModeratorExpiresAt: 0,
@@ -84,7 +84,7 @@ test("moderator presence is a live write gate, not a replacement for bans, roles
   const publicViewer = forBoard({
     config: { ...config, AUTH_SECRET_KEY: "" },
     boardName: "moderated",
-    hasOnlineModerator: () => online,
+    hasModerationCoverage: () => online,
   });
   assert.equal(
     publicViewer.resolveCapabilities(createBoard("moderated", true)).canEdit,
