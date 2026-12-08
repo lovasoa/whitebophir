@@ -4,7 +4,10 @@ const jsonwebtoken = require("jsonwebtoken");
 const { createSocketScenario } = require("./test_helpers.js");
 const { parseBoardNamesEnv } = require("../server/configuration/helpers.mjs");
 const { MutationType } = require("../client-data/js/mutation_type.js");
-const { UserGroup } = require("../client-data/js/moderation_groups.js");
+const {
+  USER_GROUPS,
+  UserGroup,
+} = require("../client-data/js/moderation_groups.js");
 const {
   TOOL_BY_ID: {
     cursor: Cursor,
@@ -130,14 +133,6 @@ test("a connection promotes all identity tabs and restricts text and deletes whi
   await createSocketScenario(
     { boardName, config },
     async ({ connect, invoke, getLoadedBoard, moderation }) => {
-      for (let daysAgo = 3; daysAgo > 0; daysAgo--)
-        moderation.recordConnection(
-          boardName,
-          memberSecret,
-          "",
-          now - daysAgo * day,
-        );
-
       const tab = await connect({ id: "first-tab", ...member });
       assert.equal(boardState(tab).group, UserGroup.NEW);
       assert.equal(boardState(tab).canEdit, false);
@@ -193,7 +188,9 @@ test("a connection promotes all identity tabs and restricts text and deletes whi
       await invoke(mod, "disconnecting", "transport close");
       assert.equal(boardState(tab).canUseRestrictedTools, false);
 
-      for (let i = 0; i < 4; i++) {
+      const sproutDays = USER_GROUPS[UserGroup.SPROUT].activeDays;
+      const regularDays = USER_GROUPS[UserGroup.REGULAR].activeDays;
+      for (let days = sproutDays; days < regularDays - 1; days++) {
         now += day;
         moderation.recordConnection(boardName, memberSecret, "", now);
       }

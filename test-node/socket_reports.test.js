@@ -180,7 +180,7 @@ test("earned moderation enforces rank and duration without banning others on a s
           remoteAddress: ip,
         });
       }
-      const sprout = await member("sprout", 5, "1".repeat(32));
+      const sprout = await member("sprout", 2, "1".repeat(32));
       const regular = await member("regular", 10, "2".repeat(32));
       const regularPeer = await member("regular-peer", 10, "3".repeat(32));
       const oldTimer = await member("old-timer", 100, "4".repeat(32));

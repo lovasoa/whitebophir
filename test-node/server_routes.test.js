@@ -5,7 +5,10 @@ const os = require("node:os");
 const path = require("node:path");
 const jsonwebtoken = require("jsonwebtoken");
 const packageJson = require("../package.json");
-const { UserGroup } = require("../client-data/js/moderation_groups.js");
+const {
+  USER_GROUPS,
+  UserGroup,
+} = require("../client-data/js/moderation_groups.js");
 const {
   openModerationStore,
 } = require("../server/persistence/moderation_store.mjs");
@@ -1703,7 +1706,7 @@ test("moderated board shells vary with reputation while other boards stay writab
   const memberSecret = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
   const store = openModerationStore(dirs.historyDir);
   try {
-    for (let i = 1; i <= 5; i++)
+    for (let i = 1; i <= USER_GROUPS[UserGroup.SPROUT].activeDays; i++)
       store.recordConnection(
         "moderated-http",
         memberSecret,

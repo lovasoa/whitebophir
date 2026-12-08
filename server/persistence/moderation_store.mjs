@@ -13,64 +13,85 @@ import {
 /** @typedef {ReturnType<typeof createModerationStore>} ModerationStore */
 /** @typedef {{userSecret: string, ip: string, name: string, moderationRule?: string}} BanTarget */
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const DAY_MS = 86_400_000;
 
 /** @param {DatabaseSync} db */
 function migrate(db) {
   const version = db.prepare("PRAGMA user_version").get()?.user_version;
   if (version === SCHEMA_VERSION) return;
-  if (version !== 0 && version !== 1) {
+  if (version !== 0 && version !== 1 && version !== 2) {
     throw new Error(`Unsupported moderation database version: ${version}`);
   }
   db.exec("BEGIN IMMEDIATE");
-  if (version === 0) {
+  if (version !== 0) {
     db.exec(`
-      CREATE TABLE bans (
-        board TEXT NOT NULL,
-        id TEXT NOT NULL,
-        name TEXT NOT NULL,
-        moderation_rule TEXT,
-        banned_at INTEGER NOT NULL,
-        expires_at INTEGER NOT NULL,
-        cookie_fingerprint TEXT,
-        ip TEXT,
-        PRIMARY KEY (board, id),
-        CHECK (cookie_fingerprint IS NOT NULL OR ip IS NOT NULL)
-      ) STRICT;
-      CREATE INDEX bans_by_cookie ON bans (board, cookie_fingerprint, expires_at);
-      CREATE INDEX bans_by_ip ON bans (board, ip, expires_at);
-
-      CREATE TABLE temporary_moderator_grants (
-        board TEXT NOT NULL,
-        cookie_fingerprint TEXT NOT NULL,
-        expires_at INTEGER NOT NULL,
-        PRIMARY KEY (board, cookie_fingerprint)
-      ) STRICT;
-      CREATE INDEX grants_by_expiry ON temporary_moderator_grants (expires_at);
+      ALTER TABLE bans RENAME TO legacy_bans;
+      ALTER TABLE temporary_moderator_grants RENAME TO legacy_grants;
     `);
-  } else {
-    db.exec("DROP INDEX bans_by_expiry");
+  }
+  if (version === 2) {
+    db.exec("ALTER TABLE user_connections RENAME TO legacy_user_connections");
   }
   db.exec(`
-    CREATE INDEX bans_by_board_expiry ON bans (board, expires_at);
+    CREATE TABLE bans (
+      board TEXT NOT NULL,
+      id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      moderation_rule TEXT,
+      banned_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      user_id_fingerprint BLOB,
+      ip TEXT,
+      PRIMARY KEY (board, id),
+      CHECK (user_id_fingerprint IS NOT NULL OR ip IS NOT NULL)
+    ) STRICT;
+
+    CREATE TABLE temporary_moderator_grants (
+      board TEXT NOT NULL,
+      user_id_fingerprint BLOB NOT NULL,
+      expires_at INTEGER NOT NULL,
+      PRIMARY KEY (board, user_id_fingerprint)
+    ) STRICT;
+
     CREATE TABLE user_connections (
       board TEXT NOT NULL,
-      cookie_fingerprint TEXT NOT NULL,
-      utc_day INTEGER NOT NULL,
-      connected_at INTEGER NOT NULL,
-      PRIMARY KEY (board, cookie_fingerprint, utc_day)
-    ) WITHOUT ROWID, STRICT;
+      user_id_fingerprint BLOB NOT NULL,
+      connected_at INTEGER NOT NULL
+    ) STRICT;
+  `);
+  if (version !== 0) {
+    db.exec(`
+      INSERT INTO bans (board, id, name, moderation_rule, banned_at, expires_at, user_id_fingerprint, ip)
+        SELECT board, id, name, moderation_rule, banned_at, expires_at, unhex(cookie_fingerprint), ip
+        FROM legacy_bans;
+      INSERT INTO temporary_moderator_grants (board, user_id_fingerprint, expires_at)
+        SELECT board, unhex(cookie_fingerprint), expires_at FROM legacy_grants;
+      DROP TABLE legacy_bans;
+      DROP TABLE legacy_grants;
+    `);
+  }
+  if (version === 2) {
+    db.exec(`
+      INSERT INTO user_connections (board, user_id_fingerprint, connected_at)
+        SELECT board, unhex(cookie_fingerprint), connected_at FROM legacy_user_connections;
+      DROP TABLE legacy_user_connections;
+    `);
+  }
+  db.exec(`
+    CREATE INDEX bans_by_identity ON bans (board, user_id_fingerprint, expires_at);
+    CREATE INDEX bans_by_ip ON bans (board, ip, expires_at);
+    CREATE INDEX bans_by_board_expiry ON bans (board, expires_at);
+    CREATE INDEX grants_by_expiry ON temporary_moderator_grants (expires_at);
+    CREATE INDEX connections_by_identity ON user_connections (board, user_id_fingerprint, connected_at);
     PRAGMA user_version = ${SCHEMA_VERSION};
     COMMIT;
   `);
 }
 
 /** @param {string} userSecret */
-function cookieFingerprint(userSecret) {
-  return userSecret
-    ? createHash("sha256").update(userSecret).digest("hex")
-    : null;
+function fingerprintUserId(userSecret) {
+  return userSecret ? createHash("sha256").update(userSecret).digest() : null;
 }
 
 /** Takes ownership of this connection, including on initialization failure.
@@ -90,34 +111,43 @@ export function createModerationStore(db) {
     }
     migrate(db);
 
-    // IP bans govern access, but only bans issued to this cookie reset its reputation.
+    // IP bans govern access. Bans issued to the identity reset its reputation.
     const readAccess = db.prepare(`
       SELECT (SELECT MAX(expires_at) FROM bans
-              WHERE board = $board AND cookie_fingerprint = $cookie) AS cookieBanEndsAt,
+              WHERE board = $board AND user_id_fingerprint = $fingerprint) AS identityBanEndsAt,
              COALESCE((SELECT MAX(expires_at) FROM bans
                        WHERE board = $board AND ip = $ip), 0) AS ipBanEndsAt,
              COALESCE((SELECT expires_at FROM temporary_moderator_grants
-                       WHERE board = $board AND cookie_fingerprint = $cookie), 0)
+                       WHERE board = $board AND user_id_fingerprint = $fingerprint), 0)
                AS temporaryModeratorExpiresAt
     `);
-    const recordConnection = db.prepare(`
-      INSERT INTO user_connections (board, cookie_fingerprint, utc_day, connected_at)
-      VALUES ($board, $cookie, $day, $now)
-      ON CONFLICT (board, cookie_fingerprint, utc_day) DO UPDATE
-        SET connected_at = excluded.connected_at
-        WHERE connected_at < $since
+    const insertConnection = db.prepare(`
+      INSERT INTO user_connections (board, user_id_fingerprint, connected_at)
+      VALUES (?, ?, ?)
     `);
-    // One day beyond the highest rank distinguishes a promotion from later visits.
+    const findConnectionInRange = db.prepare(`
+      SELECT 1 FROM user_connections
+      WHERE board = ? AND user_id_fingerprint = ? AND connected_at >= ? AND connected_at < ?
+      LIMIT 1
+    `);
+    // Seek once per UTC date, skipping all reconnects within that date.
+    // Count one day beyond the highest rank to distinguish reaching it from later visits.
     const countDays = db.prepare(`
-      SELECT COUNT(*) AS days FROM (
-        SELECT 1 FROM user_connections
-        WHERE board = $board AND cookie_fingerprint = $cookie
-          AND utc_day >= $day AND connected_at >= $since
-        ORDER BY utc_day DESC LIMIT ${MAX_REPUTATION_DAYS + 1}
+      WITH RECURSIVE visits(connected_at, day_count) AS (
+        SELECT MAX(connected_at), 1 FROM user_connections
+        WHERE board = $board AND user_id_fingerprint = $fingerprint AND connected_at >= $since
+        UNION ALL
+        SELECT (
+          SELECT MAX(connected_at) FROM user_connections
+          WHERE board = $board AND user_id_fingerprint = $fingerprint AND connected_at >= $since
+            AND connected_at < visits.connected_at / ${DAY_MS} * ${DAY_MS}
+        ), day_count + 1
+        FROM visits WHERE connected_at IS NOT NULL AND day_count < ${MAX_REPUTATION_DAYS + 1}
       )
+      SELECT COUNT(connected_at) AS days FROM visits
     `);
     const insertBan = db.prepare(`
-      INSERT INTO bans (board, id, name, moderation_rule, banned_at, expires_at, cookie_fingerprint, ip)
+      INSERT INTO bans (board, id, name, moderation_rule, banned_at, expires_at, user_id_fingerprint, ip)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const endBan = db.prepare(
@@ -131,37 +161,36 @@ export function createModerationStore(db) {
       ORDER BY banned_at DESC, id
     `);
     const setGrant = db.prepare(`
-      INSERT INTO temporary_moderator_grants (board, cookie_fingerprint, expires_at)
+      INSERT INTO temporary_moderator_grants (board, user_id_fingerprint, expires_at)
       VALUES (?, ?, ?)
-      ON CONFLICT (board, cookie_fingerprint) DO UPDATE SET expires_at = excluded.expires_at
+      ON CONFLICT (board, user_id_fingerprint) DO UPDATE SET expires_at = excluded.expires_at
     `);
     const deleteGrant = db.prepare(
-      "DELETE FROM temporary_moderator_grants WHERE board = ? AND cookie_fingerprint = ?",
+      "DELETE FROM temporary_moderator_grants WHERE board = ? AND user_id_fingerprint = ?",
     );
     const pruneGrants = db.prepare(
       "DELETE FROM temporary_moderator_grants WHERE expires_at <= ?",
     );
 
-    /** @param {{ $board: string, $cookie: string | null, $ip: string | null }} identity */
+    /** @param {{ $board: string, $fingerprint: Buffer | null, $ip: string | null }} identity */
     function accessForIdentity(identity) {
-      const { cookieBanEndsAt, ipBanEndsAt, temporaryModeratorExpiresAt } =
-        /** @type {{cookieBanEndsAt: number | null, ipBanEndsAt: number, temporaryModeratorExpiresAt: number}} */ (
+      const { identityBanEndsAt, ipBanEndsAt, temporaryModeratorExpiresAt } =
+        /** @type {{identityBanEndsAt: number | null, ipBanEndsAt: number, temporaryModeratorExpiresAt: number}} */ (
           readAccess.get(identity)
         );
       return {
-        cookieBanEndsAt,
-        banExpiresAt: Math.max(cookieBanEndsAt ?? 0, ipBanEndsAt),
+        identityBanEndsAt,
+        banExpiresAt: Math.max(identityBanEndsAt ?? 0, ipBanEndsAt),
         temporaryModeratorExpiresAt,
       };
     }
 
-    /** @param {string} board @param {string} cookie @param {number} since */
-    function activeDays(board, cookie, since) {
+    /** @param {string} board @param {Buffer} fingerprint @param {number} since */
+    function activeDays(board, fingerprint, since) {
       return Number(
         countDays.get({
           $board: board,
-          $cookie: cookie,
-          $day: Math.floor(since / DAY_MS),
+          $fingerprint: fingerprint,
           $since: since,
         })?.days,
       );
@@ -175,20 +204,20 @@ export function createModerationStore(db) {
        */
       getAccess(boardName, userSecret, ip, withReputation = false) {
         const board = boardName.toLowerCase();
-        const cookie = cookieFingerprint(userSecret);
-        const { cookieBanEndsAt, banExpiresAt, temporaryModeratorExpiresAt } =
+        const fingerprint = fingerprintUserId(userSecret);
+        const { identityBanEndsAt, banExpiresAt, temporaryModeratorExpiresAt } =
           accessForIdentity({
             $board: board,
-            $cookie: cookie,
+            $fingerprint: fingerprint,
             $ip: ip || null,
           });
         const access = { banExpiresAt, temporaryModeratorExpiresAt };
-        if (!withReputation || !cookie) return access;
+        if (!withReputation || !fingerprint) return access;
         return {
           ...access,
           reputation: reputationGroup(
-            activeDays(board, cookie, cookieBanEndsAt ?? 0),
-            cookieBanEndsAt !== null,
+            activeDays(board, fingerprint, identityBanEndsAt ?? 0),
+            identityBanEndsAt !== null,
           ),
         };
       },
@@ -196,26 +225,27 @@ export function createModerationStore(db) {
        * @param {string} boardName @param {string} userSecret @param {string} ip @param {number} now
        */
       recordConnection(boardName, userSecret, ip, now) {
-        const cookie = cookieFingerprint(userSecret);
-        if (!cookie) return false;
+        const fingerprint = fingerprintUserId(userSecret);
+        if (!fingerprint) return false;
         const board = boardName.toLowerCase();
-        const { cookieBanEndsAt, banExpiresAt } = accessForIdentity({
+        const { identityBanEndsAt, banExpiresAt } = accessForIdentity({
           $board: board,
-          $cookie: cookie,
+          $fingerprint: fingerprint,
           $ip: ip || null,
         });
         if (banExpiresAt > now) return false;
-        const since = cookieBanEndsAt ?? 0;
-        const inserted = recordConnection.run({
-          $board: board,
-          $cookie: cookie,
-          $day: Math.floor(now / DAY_MS),
-          $now: now,
-          $since: since,
-        });
-        if (inserted.changes === 0) return false;
-        const days = activeDays(board, cookie, since);
-        const previouslyBanned = cookieBanEndsAt !== null;
+        const since = identityBanEndsAt ?? 0;
+        const dayStart = Math.floor(now / DAY_MS) * DAY_MS;
+        const alreadyActiveToday = findConnectionInRange.get(
+          board,
+          fingerprint,
+          Math.max(dayStart, since),
+          dayStart + DAY_MS,
+        );
+        insertConnection.run(board, fingerprint, now);
+        if (alreadyActiveToday) return false;
+        const days = activeDays(board, fingerprint, since);
+        const previouslyBanned = identityBanEndsAt !== null;
         return (
           reputationGroup(days, previouslyBanned) !==
           reputationGroup(days - 1, previouslyBanned)
@@ -233,7 +263,7 @@ export function createModerationStore(db) {
           target.moderationRule ?? null,
           now,
           now + durationMs,
-          cookieFingerprint(target.userSecret),
+          fingerprintUserId(target.userSecret),
           target.ip || null,
         );
       },
@@ -254,7 +284,7 @@ export function createModerationStore(db) {
       /** @param {string} boardName @param {string} userSecret @param {number | null} expiresAt */
       setTemporaryModerator(boardName, userSecret, expiresAt) {
         const board = boardName.toLowerCase();
-        const fingerprint = cookieFingerprint(userSecret);
+        const fingerprint = fingerprintUserId(userSecret);
         if (expiresAt === null) deleteGrant.run(board, fingerprint);
         else setGrant.run(board, fingerprint, expiresAt);
       },

@@ -136,8 +136,8 @@ Browser telemetry uses User Timing entries named `wbo.*`; measures carry `detail
 Stop WBO to back up all of `WBO_HISTORY_DIR`. Run one process per directory.
 A crash can lose edits since the last completed SVG save.
 
-`state/wbo.sqlite` stores ban history, temporary grants, and daily connection
-timestamps for reputation. Include it in backups.
+`state/wbo.sqlite` stores ban history, temporary grants, and board connection
+timestamps. Include it in backups.
 
 When upgrading a directory with old `board-*.json` files, stop WBO and run
 `node scripts/migrate-json-boards.mjs /path/to/history` as the board directory

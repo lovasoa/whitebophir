@@ -1,3 +1,7 @@
+import {
+  USER_GROUPS,
+  UserGroup,
+} from "../../client-data/js/moderation_groups.js";
 import translations from "../../server/http/translations.json";
 import { openModerationStore } from "../../server/persistence/moderation_store.mjs";
 import { createBoardPage, expect, test as base } from "../fixtures/test";
@@ -27,9 +31,9 @@ test("the user menu shows reputation and offers only the earned ban durations", 
   const now = Date.now();
   const store = openModerationStore(server.dataPath);
   try {
-    for (let i = 1; i <= 9; i++)
+    for (let i = 1; i < USER_GROUPS[UserGroup.REGULAR].activeDays; i++)
       store.recordConnection(boardName, regularSecret, "", now - i * day);
-    for (let i = 1; i <= 4; i++)
+    for (let i = 1; i < USER_GROUPS[UserGroup.SPROUT].activeDays; i++)
       store.recordConnection(boardName, sproutSecret, "", now - i * day);
   } finally {
     store.close();
