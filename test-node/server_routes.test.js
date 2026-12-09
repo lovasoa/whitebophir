@@ -6,6 +6,10 @@ const path = require("node:path");
 const jsonwebtoken = require("jsonwebtoken");
 const packageJson = require("../package.json");
 const {
+  USER_GROUPS,
+  UserGroup,
+} = require("../client-data/js/moderation_groups.js");
+const {
   openModerationStore,
 } = require("../server/persistence/moderation_store.mjs");
 
@@ -1697,8 +1701,21 @@ test("board-scoped JWTs can access their authorized board pages", async () => {
   }
 });
 
-test("moderator-required boards render read-only before connecting, without affecting other boards", async () => {
+test("moderated board shells vary with reputation while other boards stay writable", async () => {
   const dirs = await createServerDirs();
+  const memberSecret = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const store = openModerationStore(dirs.historyDir);
+  try {
+    for (let i = 1; i <= USER_GROUPS[UserGroup.SPROUT].activeDays; i++)
+      store.recordConnection(
+        "moderated-http",
+        memberSecret,
+        "",
+        Date.now() - i * 86_400_000,
+      );
+  } finally {
+    store.close();
+  }
   const app = await createTestServer(
     createServerConfig(dirs, {
       WEBROOT: CLIENT_WEBROOT,
@@ -1714,6 +1731,25 @@ test("moderator-required boards render read-only before connecting, without affe
     assert.equal(state.canEdit, false);
     assert.equal(state.canWrite, false);
     assert.match(response.body, /id="toolID-pencil"[^>]*hidden/);
+
+    const cookie = `wbo-user-secret-v1=${memberSecret}`;
+    const memberResponse = await request(app, "/boards/moderated-http", {
+      cookie,
+      "If-None-Match": String(response.headers.etag),
+    });
+    assert.equal(memberResponse.statusCode, 200);
+    assert.match(String(memberResponse.headers.vary), /Cookie/);
+    const memberState = parseRenderedBoardState(memberResponse.body);
+    assert.equal(memberState.group, UserGroup.SPROUT);
+    assert.equal(memberState.canWrite, true);
+    assert.equal(memberState.canUseRestrictedTools, false);
+    assert.doesNotMatch(memberResponse.body, /id="toolID-pencil"[^>]*hidden/);
+    assert.match(memberResponse.body, /id="toolID-text"[^>]*hidden/);
+    const cachedMemberResponse = await request(app, "/boards/moderated-http", {
+      cookie,
+      "If-None-Match": String(memberResponse.headers.etag),
+    });
+    assert.equal(cachedMemberResponse.statusCode, 304);
     const other = await request(app, "/boards/unmoderated-http");
     assert.equal(parseRenderedBoardState(other.body).canEdit, true);
   } finally {

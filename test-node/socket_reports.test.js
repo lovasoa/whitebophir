@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { createSocketScenario } = require("./test_helpers.js");
 const { MODERATION_RULES } = require("../client-data/js/moderation_rules.js");
+const { UserGroup } = require("../client-data/js/moderation_groups.js");
 
 const boardName = "strict-moderation-reports";
 const moderatorSecret = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaabb";
@@ -150,6 +151,100 @@ test("moderation accepts every dialog rule and duration with the reason intact",
         }
       }
       assert.equal(moderator.socket.client.conn.closeCalls.length, 0);
+    },
+  );
+});
+
+test("earned moderation enforces rank and duration without banning others on a shared IP", async () => {
+  await createSocketScenario(
+    {
+      ...scenario,
+      config: { ...scenario.config, MODERATOR_REQUIRED_BOARDS: [boardName] },
+    },
+    async ({ connect, invoke, moderation }) => {
+      const now = Date.now();
+      const day = 86_400_000;
+      const ip = "203.0.113.42";
+      /** @param {string} id @param {number} days @param {string} secret */
+      async function member(id, days, secret) {
+        for (let daysAgo = days - 1; daysAgo > 0; daysAgo--)
+          moderation.recordConnection(
+            boardName,
+            secret,
+            ip,
+            now - daysAgo * day,
+          );
+        return connect({
+          id,
+          headers: { cookie: `wbo-user-secret-v1=${secret}` },
+          remoteAddress: ip,
+        });
+      }
+      const sprout = await member("sprout", 2, "1".repeat(32));
+      const regular = await member("regular", 10, "2".repeat(32));
+      const regularPeer = await member("regular-peer", 10, "3".repeat(32));
+      const oldTimer = await member("old-timer", 100, "4".repeat(32));
+      const novice = await member("novice", 1, "5".repeat(32));
+      const noCookie = await connect({ id: "no-cookie", remoteAddress: ip });
+      const mod = await member("moderator", 0, moderatorSecret);
+      const otherMod = await member("temporary-moderator", 0, "6".repeat(32));
+      await invoke(mod, "set_temporary_moderator", {
+        socketId: otherMod.socket.id,
+        durationMs: 900_000,
+      });
+      const lastState = (/** @type {typeof regular} */ client) =>
+        client.emitted
+          .filter(({ event }) => event === "boardstate")
+          .slice(-1)[0]?.payload;
+      assert.equal(lastState(oldTimer).group, UserGroup.OLD_TIMER);
+      assert.equal(lastState(otherMod).group, UserGroup.MODERATOR);
+
+      const act = (
+        /** @type {typeof regular} */ actor,
+        /** @type {typeof regular} */ target,
+        /** @type {number} */ banDurationMs,
+      ) =>
+        invoke(actor, "report_user", {
+          socketId: target.socket.id,
+          banDurationMs,
+          moderationRule: "spam",
+        });
+      for (const target of [regularPeer, oldTimer, mod, noCookie])
+        await act(regular, target, 1_800_000);
+      await act(regular, sprout, day);
+      await act(oldTimer, regular, 7 * day);
+      await act(mod, otherMod, day);
+      assert.deepEqual(moderation.listBans(boardName, now), []);
+      assert.equal(regular.socket.client.conn.closeCalls.length, 0);
+
+      await invoke(sprout, "report_user", { socketId: novice.socket.id });
+      assert.equal(sprout.socket.client.conn.closeCalls.length, 0);
+      assert.equal(novice.socket.client.conn.closeCalls.length, 1);
+      assert.equal(
+        mod.emitted.some(({ event }) => event === "user_reported"),
+        true,
+      );
+      assert.equal(
+        regular.emitted.some(({ event }) => event === "user_reported"),
+        false,
+      );
+
+      await act(regular, sprout, 1_800_000);
+      assert.equal(sprout.socket.client.conn.closeCalls.length, 1);
+      assert.equal(lastState(sprout).group, UserGroup.PREVIOUSLY_BANNED);
+      assert.equal(lastState(sprout).canReport, false);
+      await act(oldTimer, regular, day);
+      assert.equal(regular.socket.client.conn.closeCalls.length, 1);
+      assert.equal(lastState(regularPeer).canBan, true);
+      assert.equal(lastState(oldTimer).canBan, true);
+      const bans = moderation.listBans(boardName, now);
+      assert.deepEqual(
+        bans
+          .map(({ bannedAt, expiresAt }) => expiresAt - bannedAt)
+          .sort((a, b) => a - b),
+        [1_800_000, day],
+      );
+      assert.equal(moderation.getAccess(boardName, "", ip).banExpiresAt, 0);
     },
   );
 });

@@ -9,6 +9,9 @@ const {
 } = require("./test_helpers.js");
 const { MutationType } = require("../client-data/js/message_tool_metadata.js");
 const {
+  canApplyBoardMessageWithCapabilities,
+} = require("../server/auth/board_capabilities.mjs");
+const {
   TOOL_BY_ID: {
     clear: Clear,
     cursor: Cursor,
@@ -263,23 +266,23 @@ test("socket board policy uses capabilities for cursor, edit, and clear decision
     noModeration,
   );
   assert.equal(
-    publicViewer.canApplyBoardMessage(readonlyBoard, {
-      tool: Cursor.id,
-      type: MutationType.UPDATE,
-      color: "#123456",
-      size: 4,
-      x: 1,
-      y: 2,
-    }),
+    canApplyBoardMessageWithCapabilities(
+      publicViewer.resolveCapabilities(readonlyBoard),
+      {
+        tool: Cursor.id,
+        type: MutationType.UPDATE,
+      },
+    ),
     true,
   );
   assert.equal(
-    publicViewer.canApplyBoardMessage(readonlyBoard, {
-      tool: Text.id,
-      type: MutationType.UPDATE,
-      id: "text-1",
-      txt: "blocked",
-    }),
+    canApplyBoardMessageWithCapabilities(
+      publicViewer.resolveCapabilities(readonlyBoard),
+      {
+        tool: Text.id,
+        type: MutationType.UPDATE,
+      },
+    ),
     false,
   );
 
@@ -305,26 +308,33 @@ test("socket board policy uses capabilities for cursor, edit, and clear decision
     noModeration,
   );
   assert.equal(
-    editor.canApplyBoardMessage(readonlyBoard, {
-      tool: Text.id,
-      type: MutationType.UPDATE,
-      id: "text-1",
-      txt: "allowed",
-    }),
+    canApplyBoardMessageWithCapabilities(
+      editor.resolveCapabilities(readonlyBoard),
+      {
+        tool: Text.id,
+        type: MutationType.UPDATE,
+      },
+    ),
     true,
   );
   assert.equal(
-    editor.canApplyBoardMessage(readonlyBoard, {
-      tool: Clear.id,
-      type: MutationType.CLEAR,
-    }),
+    canApplyBoardMessageWithCapabilities(
+      editor.resolveCapabilities(readonlyBoard),
+      {
+        tool: Clear.id,
+        type: MutationType.CLEAR,
+      },
+    ),
     false,
   );
   assert.equal(
-    moderator.canApplyBoardMessage(readonlyBoard, {
-      tool: Clear.id,
-      type: MutationType.CLEAR,
-    }),
+    canApplyBoardMessageWithCapabilities(
+      moderator.resolveCapabilities(readonlyBoard),
+      {
+        tool: Clear.id,
+        type: MutationType.CLEAR,
+      },
+    ),
     true,
   );
   assert.deepEqual(moderator.boardState(readonlyBoard), {
@@ -378,7 +388,6 @@ test("configured moderator secret grants edit clear and ban on readonly board", 
     canReport: true,
     canWrite: true,
   });
-  assert.equal(moderator.canBan(), true);
   assert.equal(
     moderator.resolveCapabilities({ name: readonlyBoard.name }).canClear,
     true,
@@ -394,7 +403,7 @@ test("configured moderator secret grants edit clear and ban on readonly board", 
     }).socket,
     noModeration,
   );
-  assert.equal(unlisted.canBan(), false);
+  assert.equal(unlisted.boardState(readonlyBoard).canBan, false);
   assert.equal(
     unlisted.resolveCapabilities({ name: readonlyBoard.name }).canClear,
     false,

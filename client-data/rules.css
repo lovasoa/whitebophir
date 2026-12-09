@@ -108,6 +108,24 @@
   margin: 20px 0 0;
 }
 
+.rules-reputation {
+  border-top: 1px solid var(--wbo-border);
+  color: #374151;
+  line-height: 1.65;
+  margin-top: 24px;
+  padding-top: 16px;
+}
+
+.rules-reputation ul {
+  list-style: none;
+  padding: 0;
+}
+
+.rules-reputation li {
+  display: grid;
+  margin: 6px 0;
+}
+
 .rules-back .compact-button {
   border: 1px solid var(--wbo-accent-strong);
 }

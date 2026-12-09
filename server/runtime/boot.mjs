@@ -85,7 +85,7 @@ async function startWhiteboardServer(config, options) {
   /** @type {ServerApp} */
   let app;
   try {
-    moderation.pruneExpired(Date.now());
+    moderation.pruneExpiredGrants(Date.now());
     const runtime = options.runtime(config, moderation);
     app = createServer((request, response) => {
       options.http({ request, response, runtime });
@@ -117,7 +117,7 @@ async function startWhiteboardServer(config, options) {
     await listening;
     pruneTimer = setInterval(() => {
       try {
-        moderation.pruneExpired(Date.now());
+        moderation.pruneExpiredGrants(Date.now());
       } catch (error) {
         logger.error("moderation.prune_failed", { error });
       }

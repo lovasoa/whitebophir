@@ -1,3 +1,5 @@
+import { groupForUser, UserGroup } from "./moderation_groups.js";
+
 /** @import { AppBoardState } from "../../types/app-runtime" */
 /** @import { NoticeContent } from "./board_ui_module.js" */
 
@@ -38,7 +40,7 @@ export function createBoardNotices({ boardName, i18n, show }) {
   return (state) => {
     if (state.moderationUnavailable) {
       // HTTP already knows the moderator's identity before their socket joins.
-      show(state.canBan ? null : unmoderated);
+      show(groupForUser(state) === UserGroup.MODERATOR ? null : unmoderated);
       return;
     }
     show(boardName === "anonymous" && !welcomeAcknowledged() ? welcome : null);

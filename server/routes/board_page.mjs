@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { requiresModerationCoverage } from "../auth/board_capabilities.mjs";
 import { getLoadedBoard } from "../board/registry.mjs";
 import observability from "../observability/index.mjs";
 import { readBoardDocumentState } from "../persistence/svg_board_store.mjs";
@@ -10,7 +12,6 @@ import {
   ensureBoardUserSecretCookie,
   matchesIfNoneMatch,
   openBoardBaselineStream,
-  parseBoardPageETagCandidates,
   pinServedBoardBaseline,
   requireBoardDocumentNames,
   requireBoardQueryName,
@@ -26,7 +27,6 @@ const { tracing } = observability;
  *   kind: "redirect",
  *   redirect: string,
  *   boardName: string,
- *   cachedSeqs: number[],
  * }} BoardPageRedirectRequest
  */
 /**
@@ -34,10 +34,10 @@ const { tracing } = observability;
  *   kind: "document",
  *   boardName: string,
  *   boardPermissions: ReturnType<typeof boardPermissionsForRequest>,
- *   cachedSeqs: number[],
  * }} BoardPageDocumentRequest
  */
 /** @typedef {BoardPageRedirectRequest | BoardPageDocumentRequest} BoardPageRequest */
+/** @typedef {{etag?: string, varyCookie: boolean, boardState: AppBoardState}} BoardPageRenderOptions */
 
 /**
  * @param {HttpRouteContext} ctx
@@ -66,6 +66,12 @@ async function serveBoardPage(ctx) {
     return;
   }
 
+  ensureBoardUserSecretCookie(
+    ctx.request,
+    ctx.response,
+    ctx.publicUrl,
+    ctx.runtime.config,
+  );
   if (await serveLoadedBoardCacheHit(ctx, pageRequest)) return;
 
   const document = await readBoardDocumentForPage(ctx, pageRequest);
@@ -73,20 +79,21 @@ async function serveBoardPage(ctx) {
     board_source: document.source,
     board_bytes: document.byteLength,
   });
-  if (serveBoardDocumentCacheHit(ctx, pageRequest, document)) return;
-
-  pinServedBoardBaseline(
+  const seq = document.metadata.seq || 0;
+  const boardState = pageRequest.boardPermissions.boardState({
+    name: pageRequest.boardName,
+    readonly: document.metadata.readonly,
+  });
+  const options = boardPageRenderOptions(
+    ctx,
     pageRequest.boardName,
-    document.metadata.seq || 0,
-    ctx.runtime.config,
+    seq,
+    boardState,
   );
-  ensureBoardUserSecretCookie(
-    ctx.request,
-    ctx.response,
-    ctx.publicUrl,
-    ctx.runtime.config,
-  );
-  await renderBoardDocument(ctx, pageRequest, document);
+  if (respondWithBoardPageNotModified(ctx, pageRequest.boardName, seq, options))
+    return;
+  pinServedBoardBaseline(pageRequest.boardName, seq, ctx.runtime.config);
+  await renderBoardDocument(ctx, pageRequest, document, options);
 }
 
 /**
@@ -107,7 +114,6 @@ function resolveBoardPageRequest(ctx) {
       kind: "redirect",
       redirect: boardDocumentLocation(config, boardName, ctx.url.search),
       boardName,
-      cachedSeqs: [],
     };
   }
   const boardPermissions = boardPermissionsForRequest(ctx, boardName);
@@ -116,10 +122,6 @@ function resolveBoardPageRequest(ctx) {
     kind: "document",
     boardName,
     boardPermissions,
-    cachedSeqs: parseBoardPageETagCandidates(
-      ctx.request.headers["if-none-match"],
-      ctx.runtime.boardTemplate.cacheRevision,
-    ),
   };
 }
 
@@ -132,17 +134,21 @@ function resolveBoardPageRequest(ctx) {
  * @returns {Promise<boolean>}
  */
 async function serveLoadedBoardCacheHit(ctx, pageRequest) {
+  if (ctx.request.headers["if-none-match"] === undefined) return false;
   const loadedBoardPromise = getLoadedBoard(pageRequest.boardName);
-  if (!loadedBoardPromise || pageRequest.cachedSeqs.length === 0) return false;
+  if (!loadedBoardPromise) return false;
   const loadedBoard = await loadedBoardPromise;
-  const persistedSeq = loadedBoard.getPersistedSeq();
-  if (!pageRequest.cachedSeqs.includes(persistedSeq)) return false;
-
+  const seq = loadedBoard.getPersistedSeq();
   return respondWithBoardPageNotModified(
     ctx,
     pageRequest.boardName,
-    persistedSeq,
-    pageRequest.boardPermissions.boardState(loadedBoard),
+    seq,
+    boardPageRenderOptions(
+      ctx,
+      pageRequest.boardName,
+      seq,
+      pageRequest.boardPermissions.boardState(loadedBoard),
+    ),
   );
 }
 
@@ -185,53 +191,55 @@ function readBoardDocumentForPage(ctx, pageRequest) {
 
 /**
  * @param {HttpRouteContext} ctx
- * @param {BoardPageDocumentRequest} pageRequest
- * @param {Awaited<ReturnType<typeof readBoardDocumentState>>} document
- * @returns {boolean}
+ * @param {string} boardName
+ * @param {number} seq
+ * @param {AppBoardState} boardState
+ * @returns {BoardPageRenderOptions}
  */
-function serveBoardDocumentCacheHit(ctx, pageRequest, document) {
-  const etag = boardPageETag(
-    document.metadata.seq,
-    ctx.runtime.boardTemplate.cacheRevision,
-  );
-  if (!matchesIfNoneMatch(ctx.request.headers["if-none-match"], etag)) {
-    return false;
-  }
-  const boardState = pageRequest.boardPermissions.boardState({
-    name: pageRequest.boardName,
-    readonly: document.metadata.readonly,
-  });
-  return respondWithBoardPageNotModified(
-    ctx,
-    pageRequest.boardName,
-    document.metadata.seq,
+function boardPageRenderOptions(ctx, boardName, seq, boardState) {
+  const { config, boardTemplate } = ctx.runtime;
+  const moderated = requiresModerationCoverage(config, boardName);
+  const options = {
     boardState,
-    etag,
-  );
+    varyCookie: moderated || boardHtmlVariesByCookie(boardState),
+  };
+  // Timed access includes a relative expiry in the HTML itself.
+  if (boardState.accessRefreshAfterMs !== undefined) return options;
+  let revision = boardTemplate.cacheRevision;
+  if (moderated) {
+    // Both rank and moderator coverage can change without a new drawing sequence.
+    revision = createHash("sha256")
+      .update(revision)
+      .update(JSON.stringify(boardState))
+      .digest("hex")
+      .slice(0, 16);
+  }
+  return { ...options, etag: boardPageETag(seq, revision) };
 }
 
 /**
  * @param {HttpRouteContext} ctx
  * @param {string} boardName
  * @param {number} seq
- * @param {AppBoardState} boardState
- * @param {string=} etag
+ * @param {BoardPageRenderOptions} options
  * @returns {boolean}
  */
 function respondWithBoardPageNotModified(
   ctx,
   boardName,
   seq,
-  boardState,
-  etag,
+  { etag, varyCookie },
 ) {
-  // The drawing sequence cannot validate a shell with a timed access decision.
-  if (boardState.accessRefreshAfterMs !== undefined) return false;
+  if (
+    etag === undefined ||
+    !matchesIfNoneMatch(ctx.request.headers["if-none-match"], etag)
+  )
+    return false;
   pinServedBoardBaseline(boardName, seq, ctx.runtime.config);
   ctx.response.writeHead(304, {
     "Cache-Control": ctx.runtime.boardTemplate.cacheControl(),
-    ETag: etag || boardPageETag(seq, ctx.runtime.boardTemplate.cacheRevision),
-    Vary: boardHtmlVaryHeader(ctx.url, boardState),
+    ETag: etag,
+    Vary: boardHtmlVaryHeader(ctx.url, varyCookie),
   });
   ctx.response.end();
   return true;
@@ -253,13 +261,13 @@ function boardHtmlVariesByCookie(boardState) {
 
 /**
  * @param {URL} parsedUrl
- * @param {AppBoardState} boardState
+ * @param {boolean} varyCookie
  * @returns {string}
  */
-function boardHtmlVaryHeader(parsedUrl, boardState) {
+function boardHtmlVaryHeader(parsedUrl, varyCookie) {
   const vary = [];
   if (!parsedUrl.searchParams.get("lang")) vary.push("Accept-Language");
-  if (boardHtmlVariesByCookie(boardState)) vary.push("Cookie");
+  if (varyCookie) vary.push("Cookie");
   vary.push("Accept-Encoding");
   return vary.join(", ");
 }
@@ -268,29 +276,10 @@ function boardHtmlVaryHeader(parsedUrl, boardState) {
  * @param {HttpRouteContext} ctx
  * @param {BoardPageDocumentRequest} pageRequest
  * @param {Awaited<ReturnType<typeof readBoardDocumentState>>} document
+ * @param {BoardPageRenderOptions} renderOptions
  * @returns {Promise<void>}
  */
-async function renderBoardDocument(ctx, pageRequest, document) {
-  const boardState = pageRequest.boardPermissions.boardState({
-    name: pageRequest.boardName,
-    readonly: document.metadata.readonly,
-  });
-  // Board HTML remains public and seq-cacheable. If a shared proxy serves a
-  // non-moderator shell to a cookie-configured moderator, the UI may initially
-  // omit admin-only tools, but socket permission checks still grant moderator
-  // abilities such as report-to-ban.
-  const renderOptions = {
-    etag:
-      boardState.accessRefreshAfterMs === undefined
-        ? boardPageETag(
-            document.metadata.seq,
-            ctx.runtime.boardTemplate.cacheRevision,
-          )
-        : undefined,
-    boardState,
-    varyCookie: boardHtmlVariesByCookie(boardState),
-  };
-
+async function renderBoardDocument(ctx, pageRequest, document, renderOptions) {
   if (document.inlineBoardSvg === null) {
     await streamStoredSvgBoardDocument(
       ctx,
@@ -304,7 +293,7 @@ async function renderBoardDocument(ctx, pageRequest, document) {
   const { encoding } = ctx.runtime.boardTemplate.serve(
     ctx.request,
     ctx.response,
-    boardState.canClear,
+    renderOptions.boardState.canClear,
     {
       ...renderOptions,
       inlineBoardSvg: document.inlineBoardSvg,
@@ -322,7 +311,7 @@ async function renderBoardDocument(ctx, pageRequest, document) {
  * @param {HttpRouteContext} ctx
  * @param {BoardPageDocumentRequest} pageRequest
  * @param {Awaited<ReturnType<typeof readBoardDocumentState>>} document
- * @param {{etag?: string, boardState: AppBoardState}} renderOptions
+ * @param {BoardPageRenderOptions} renderOptions
  * @returns {Promise<void>}
  */
 async function streamStoredSvgBoardDocument(

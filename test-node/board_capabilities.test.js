@@ -33,6 +33,7 @@ test("board capabilities preserve JWT-disabled writable board behavior", () => {
   assert.deepEqual(resolveCapabilities({ config, board, userInfo: {} }), {
     canOpen: true,
     canEdit: true,
+    canUseRestrictedTools: true,
     canClear: false,
   });
 });
@@ -48,20 +49,20 @@ test("moderator presence is a live write gate, not a replacement for bans, roles
     config,
     boardName: "moderated",
     userInfo: { token: tokenFor(config, { roles: ["editor"] }) },
-    hasOnlineModerator: () => online,
+    hasModerationCoverage: () => online,
   });
   const moderator = forBoard({
     config,
     boardName: "moderated",
     userInfo: { token: tokenFor(config, { roles: ["moderator"] }) },
-    hasOnlineModerator: () => online,
+    hasModerationCoverage: () => online,
   });
   const board = createBoard("moderated", false);
   assert.equal(editor.boardState(board).moderationUnavailable, true);
   assert.equal(editor.resolveCapabilities(board).canEdit, false);
   assert.equal(moderator.resolveCapabilities(board).canClear, false);
   assert.equal(
-    moderator.canBan(),
+    moderator.boardState(board).canBan,
     true,
     "moderation identity must remain independent of the write gate",
   );
@@ -73,7 +74,7 @@ test("moderator presence is a live write gate, not a replacement for bans, roles
     config,
     boardName: "moderated",
     userInfo: { token: tokenFor(config, { roles: ["editor"] }) },
-    hasOnlineModerator: () => online,
+    hasModerationCoverage: () => online,
     readModeration: () => ({
       banExpiresAt: Infinity,
       temporaryModeratorExpiresAt: 0,
@@ -83,7 +84,7 @@ test("moderator presence is a live write gate, not a replacement for bans, roles
   const publicViewer = forBoard({
     config: { ...config, AUTH_SECRET_KEY: "" },
     boardName: "moderated",
-    hasOnlineModerator: () => online,
+    hasModerationCoverage: () => online,
   });
   assert.equal(
     publicViewer.resolveCapabilities(createBoard("moderated", true)).canEdit,
@@ -101,6 +102,7 @@ test("board capabilities preserve JWT-disabled read-only board behavior", () => 
   assert.deepEqual(resolveCapabilities({ config, board, userInfo: {} }), {
     canOpen: true,
     canEdit: false,
+    canUseRestrictedTools: false,
     canClear: false,
   });
 });
@@ -120,6 +122,7 @@ test("board capabilities reject JWT board claims that do not match the requested
     {
       canOpen: false,
       canEdit: false,
+      canUseRestrictedTools: false,
       canClear: false,
     },
   );
@@ -140,6 +143,7 @@ test("board capabilities allow edit-capable JWT claims to edit read-only boards"
     {
       canOpen: true,
       canEdit: true,
+      canUseRestrictedTools: true,
       canClear: false,
     },
   );
@@ -187,6 +191,7 @@ test("a live edit ban degrades a non-moderator to read-only", () => {
   assert.deepEqual(permissions.resolveCapabilities(board), {
     canOpen: true,
     canEdit: false,
+    canUseRestrictedTools: false,
     canClear: false,
   });
   assert.equal(permissions.canReport(), false);
@@ -210,6 +215,7 @@ test("a moderator bypasses edit bans", () => {
   assert.deepEqual(permissions.resolveCapabilities(board), {
     canOpen: true,
     canEdit: true,
+    canUseRestrictedTools: true,
     canClear: true,
   });
   assert.equal(permissions.canReport(), true);

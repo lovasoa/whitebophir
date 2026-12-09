@@ -1,4 +1,9 @@
+import {
+  USER_GROUPS,
+  UserGroup,
+} from "../../client-data/js/moderation_groups.js";
 import translations from "../../server/http/translations.json";
+import { openModerationStore } from "../../server/persistence/moderation_store.mjs";
 import { createBoardPage, expect, test as base } from "../fixtures/test";
 
 const moderatorSecret = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -10,6 +15,120 @@ const test = base.extend({
       WBO_BOARD_MODERATORS: `anonymous:${moderatorSecret} moderated:${moderatorSecret}`,
     },
   },
+});
+
+test("the user menu shows reputation and offers only the earned ban durations", async ({
+  boardPage,
+  browser,
+  context,
+  page,
+  server,
+}, testInfo) => {
+  const boardName = "moderated";
+  const regularSecret = "11111111111111111111111111111111";
+  const sproutSecret = "22222222222222222222222222222222";
+  const day = 86_400_000;
+  const now = Date.now();
+  const store = openModerationStore(server.dataPath);
+  try {
+    for (let i = 1; i < USER_GROUPS[UserGroup.REGULAR].activeDays; i++)
+      store.recordConnection(boardName, regularSecret, "", now - i * day);
+    for (let i = 1; i < USER_GROUPS[UserGroup.SPROUT].activeDays; i++)
+      store.recordConnection(boardName, sproutSecret, "", now - i * day);
+  } finally {
+    store.close();
+  }
+
+  const sproutContext = await browser.newContext();
+  try {
+    await context.addCookies([
+      {
+        name: "wbo-user-secret-v1",
+        value: regularSecret,
+        url: server.serverUrl,
+      },
+    ]);
+    await sproutContext.addCookies([
+      {
+        name: "wbo-user-secret-v1",
+        value: sproutSecret,
+        url: server.serverUrl,
+      },
+    ]);
+    const sprout = createBoardPage(await sproutContext.newPage(), server);
+    await Promise.all([
+      boardPage.gotoBoard(boardName),
+      sprout.gotoBoard(boardName),
+    ]);
+    await Promise.all([
+      boardPage.waitForSocketConnected(),
+      sprout.waitForSocketConnected(),
+    ]);
+    await expect(boardPage.tool("text")).toBeVisible();
+    await expect(boardPage.tool("eraser")).toBeVisible();
+    await expect(boardPage.tool("clear")).toBeHidden();
+    await expect(boardPage.statusIndicator).toBeHidden();
+    await expect(sprout.tool("pencil")).toBeVisible();
+    await expect(sprout.tool("text")).toBeHidden();
+    await expect(sprout.tool("eraser")).toBeHidden();
+
+    await boardPage.connectedUsersToggle.click();
+    const badge = page.locator(
+      ".connected-user-row-self .connected-user-reputation",
+    );
+    const target = page.locator(
+      ".connected-user-row:not(.connected-user-row-self) .connected-user-reputation",
+    );
+    await expect(badge).toHaveText("🌿");
+    await expect(badge).toHaveAttribute(
+      "title",
+      translations.en.reputation_regular,
+    );
+    await expect(target).toHaveText("🌱");
+    await expect(target).toHaveAttribute(
+      "title",
+      translations.en.reputation_new,
+    );
+    await page.screenshot({ path: testInfo.outputPath("reputation-menu.png") });
+
+    await boardPage.reportFirstRemoteUser();
+    const dialog = page.locator(".moderation-action-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator(".moderation-action-duration")).toContainText([
+      "Warn",
+      "15m",
+      "30m",
+    ]);
+    await expect(
+      dialog.getByRole("button", { name: "24h", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      dialog.getByRole("button", { name: "7d", exact: true }),
+    ).toHaveCount(0);
+    await dialog.getByRole("button", { name: "30m", exact: true }).click();
+    await dialog
+      .getByRole("button", {
+        name: translations.en.rules_spam_title,
+        exact: true,
+      })
+      .click();
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.WBOApp.presence.bans[0]?.moderationRule),
+      )
+      .toBe("spam");
+    await sprout.gotoBoard(boardName);
+    await sprout.waitForSocketConnected();
+    if (!(await boardPage.connectedUsersPanel.isVisible()))
+      await boardPage.connectedUsersToggle.click();
+    await expect(target).toHaveText("🥀");
+    await expect(target).toHaveAttribute(
+      "title",
+      translations.en.reputation_previously_banned,
+    );
+  } finally {
+    await sproutContext.close();
+  }
 });
 
 test("the no-moderator action opens a new writable private board", async ({
@@ -86,12 +205,31 @@ test("moderators do not see the no-moderator notice while their connection is pe
   }
 });
 
-test("selection follows live edit access and cancels an interrupted move", async ({
+test("old timer presence opens editing and departure cancels an interrupted move", async ({
   page,
   boardPage,
   browser,
   server,
 }, testInfo) => {
+  const oldTimerSecret = "33333333333333333333333333333333";
+  const now = Date.now();
+  const store = openModerationStore(server.dataPath);
+  try {
+    for (
+      let days = 1;
+      days < USER_GROUPS[UserGroup.OLD_TIMER].activeDays;
+      days++
+    ) {
+      store.recordConnection(
+        "moderated",
+        oldTimerSecret,
+        "",
+        now - days * 86_400_000,
+      );
+    }
+  } finally {
+    store.close();
+  }
   await server.writeBoard(server.dataPath, "moderated", {
     shape: {
       id: "shape",
@@ -121,19 +259,26 @@ test("selection follows live edit access and cancels an interrupted move", async
   await expect(download).toBeVisible();
   await expect(scaleHandle).toBeHidden();
 
-  const moderator = await browser.newContext();
+  const oldTimer = await browser.newContext();
   let committedTransform: string | null = null;
   try {
-    await moderator.addCookies([
+    await oldTimer.addCookies([
       {
         name: "wbo-user-secret-v1",
-        value: moderatorSecret,
+        value: oldTimerSecret,
         url: server.serverUrl,
       },
     ]);
-    const moderatorBoard = createBoardPage(await moderator.newPage(), server);
-    await moderatorBoard.gotoBoard("moderated");
+    const oldTimerBoard = createBoardPage(await oldTimer.newPage(), server);
+    await oldTimerBoard.gotoBoard("moderated");
     await boardPage.waitForBoardWritable();
+    const coveredShell = await page.request.get(
+      `${server.serverUrl}/boards/moderated`,
+    );
+    await expect(coveredShell).toBeOK();
+    expect(await coveredShell.text()).toMatch(
+      /id="toolID-text"(?![^>]*hidden)[^>]*>/,
+    );
     await expect(scaleHandle).toBeVisible();
     await expect(download).toBeVisible();
     await page.screenshot({
@@ -188,7 +333,7 @@ test("selection follows live edit access and cancels an interrupted move", async
       committedTransform ?? "",
     );
   } finally {
-    await moderator.close();
+    await oldTimer.close();
   }
   await expect(boardPage.tool("rectangle")).toBeHidden();
   await expect(page.locator("#selectionRectOverlay")).toBeHidden();

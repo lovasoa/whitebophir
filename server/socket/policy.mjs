@@ -6,7 +6,7 @@ import {
 import { forBoard } from "../auth/board_capabilities.mjs";
 import observability from "../observability/index.mjs";
 import { normalizeIncomingMessage } from "./message_validation.mjs";
-import { hasOnlineModerator } from "./presence.mjs";
+import { hasModerationCoverage } from "./presence.mjs";
 import { getSocketUserSecret } from "./request.mjs";
 
 const { logger, metrics, tracing } = observability;
@@ -285,9 +285,14 @@ function boardPermissionsForSocket(config, boardName, socket, moderation) {
     config,
     boardName,
     userInfo: { token: getSocketToken(socket), userSecret },
-    hasOnlineModerator: () => hasOnlineModerator(boardName),
-    readModeration: () =>
-      (access ??= moderation.getAccess(boardName, userSecret, ip)),
+    hasModerationCoverage: () => hasModerationCoverage(boardName),
+    readModeration: (withReputation) =>
+      (access ??= moderation.getAccess(
+        boardName,
+        userSecret,
+        ip,
+        withReputation,
+      )),
   });
   socket.boardPermissionContext = {
     boardName,

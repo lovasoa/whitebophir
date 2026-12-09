@@ -1,7 +1,12 @@
 import {
+  getTool,
   getMutationType,
   MutationType,
 } from "../../client-data/js/message_tool_metadata.js";
+import {
+  USER_GROUPS,
+  UserGroup,
+} from "../../client-data/js/moderation_groups.js";
 import {
   BOARD_CAPABILITY,
   BOARD_CAPABILITY_FLAG_BY_CAPABILITY,
@@ -15,16 +20,19 @@ import { isConfiguredModerator } from "./board_moderators.mjs";
 /** @typedef {{name: string, readonly?: boolean, isReadOnly?: () => boolean}} BoardCapabilityBoard */
 /** @typedef {{token?: string | null, userSecret?: string | null}} BoardCapabilityUserInfo */
 /** @import { ModerationAccess } from "../persistence/moderation_store.mjs" */
+/** @import { Group } from "../../client-data/js/moderation_groups.js" */
 /** @typedef {import("../../types/app-runtime").BoardCapabilities} BoardCapabilities */
 /** @typedef {import("../../types/app-runtime").BoardCapability} BoardCapability */
 /** @typedef {import("../../types/app-runtime").AppBoardState} RenderedBoardState */
 /** @typedef {{tool?: unknown, type?: unknown, _children?: unknown}} CapabilityMessage */
+/** @typedef {{moderatorExpiresAt: number, earnedCoverageStartsAt: number}} ModerationPresence */
 
 const CURSOR_TOOL_CODE = TOOL_CODE_BY_ID.cursor;
+/** @type {ModerationAccess} */
 const NO_MODERATION = { banExpiresAt: 0, temporaryModeratorExpiresAt: 0 };
 
 /** @param {BoardCapabilityConfig} config @param {string} boardName */
-export function requiresOnlineModerator(config, boardName) {
+export function requiresModerationCoverage(config, boardName) {
   return (
     config.MODERATOR_REQUIRED_BOARDS?.includes(boardName.toLowerCase()) === true
   );
@@ -37,22 +45,6 @@ export function requiresOnlineModerator(config, boardName) {
 function isBoardReadOnly(board) {
   if (typeof board.isReadOnly === "function") return board.isReadOnly();
   return board.readonly === true;
-}
-
-/**
- * @param {unknown} role
- * @returns {boolean}
- */
-function isEditCapableRole(role) {
-  return role === "editor" || role === "moderator";
-}
-
-/**
- * @param {unknown} role
- * @returns {boolean}
- */
-function isClearCapableRole(role) {
-  return role === "moderator";
 }
 
 /**
@@ -85,67 +77,84 @@ function capabilitiesGrant(capabilities, capability) {
  * The caller supplies absolute moderation expiries. Comparing them to the
  * clock here keeps both authorization and client refresh delays up to date.
  *
- * @param {{config: BoardCapabilityConfig, boardName: string, userInfo?: BoardCapabilityUserInfo, readModeration?: () => ModerationAccess, hasOnlineModerator?: () => boolean}} input
+ * @param {{config: BoardCapabilityConfig, boardName: string, userInfo?: BoardCapabilityUserInfo, readModeration?: (withReputation: boolean) => ModerationAccess, hasModerationCoverage?: () => boolean}} input
  * @returns {{
  *   canOpen: () => boolean,
- *   canBan: () => boolean,
- *   moderatorExpiresAt: () => number,
+ *   group: () => Group,
+ *   moderationPresence: () => ModerationPresence,
  *   canUnban: () => boolean,
  *   canGrantTemporaryModerator: () => boolean,
  *   canReport: () => boolean,
  *   resolveCapabilities: (board: BoardCapabilityBoard) => BoardCapabilities,
  *   boardState: (board: BoardCapabilityBoard) => RenderedBoardState,
  *   requireOpen: () => void,
- *   canApplyBoardMessage: (board: BoardCapabilityBoard, message: CapabilityMessage) => boolean,
  * }}
  */
 function forBoard(input) {
   const jwtEnabled = input.config.AUTH_SECRET_KEY !== "";
   const role = roleForBoard(input.config, input.boardName, input.userInfo);
-  const permanentModerator = isClearCapableRole(role);
-  const moderatorRequired = requiresOnlineModerator(
+  const permanentModerator = role === "moderator";
+  const coverageRequired = requiresModerationCoverage(
     input.config,
     input.boardName,
   );
-  const readModeration = input.readModeration || (() => NO_MODERATION);
+  const readModeration = () =>
+    input.readModeration?.(coverageRequired) ?? NO_MODERATION;
 
   function moderationUnavailable() {
-    return moderatorRequired && !input.hasOnlineModerator?.();
+    return coverageRequired && !input.hasModerationCoverage?.();
   }
 
-  function moderatorExpiresAt() {
-    return permanentModerator
-      ? Infinity
-      : readModeration().temporaryModeratorExpiresAt;
+  /** @returns {ModerationPresence} */
+  function moderationPresence() {
+    if (permanentModerator) {
+      return { moderatorExpiresAt: Infinity, earnedCoverageStartsAt: Infinity };
+    }
+    const { banExpiresAt, temporaryModeratorExpiresAt, reputation } =
+      readModeration();
+    const hasEarnedCoverage =
+      coverageRequired &&
+      role !== "forbidden" &&
+      USER_GROUPS[reputation ?? UserGroup.NEW].keepsBoardWritable === true;
+    // A grant can expire while the socket still provides earned coverage.
+    return {
+      moderatorExpiresAt: temporaryModeratorExpiresAt,
+      earnedCoverageStartsAt: hasEarnedCoverage ? banExpiresAt : Infinity,
+    };
   }
 
+  /** @returns {{group: Group, banned: boolean, refreshAfterMs: number | null}} */
   function readAccessState() {
     if (permanentModerator) {
-      return { moderator: true, banned: false, refreshAfterMs: null };
+      return {
+        group: UserGroup.MODERATOR,
+        banned: false,
+        refreshAfterMs: null,
+      };
     }
-    const { banExpiresAt, temporaryModeratorExpiresAt } = readModeration();
+    const { banExpiresAt, temporaryModeratorExpiresAt, reputation } =
+      readModeration();
     const now = Date.now();
     if (temporaryModeratorExpiresAt > now) {
       return {
-        moderator: true,
+        group: UserGroup.MODERATOR,
         banned: false,
         refreshAfterMs: temporaryModeratorExpiresAt - now,
       };
     }
     const banned = banExpiresAt > now;
     return {
-      moderator: false,
+      group: coverageRequired ? (reputation ?? UserGroup.NEW) : UserGroup.NEW,
       banned,
       refreshAfterMs: banned ? banExpiresAt - now : null,
     };
   }
 
-  function canBan() {
-    return moderatorExpiresAt() > Date.now();
-  }
-
   function canOpen() {
-    return !jwtEnabled || role !== "forbidden" || canBan();
+    return (
+      role !== "forbidden" ||
+      readModeration().temporaryModeratorExpiresAt > Date.now()
+    );
   }
 
   /**
@@ -162,7 +171,7 @@ function forBoard(input) {
 
   /**
    * @param {BoardCapabilityBoard} board
-   * @param {{moderator: boolean, banned: boolean}} accessState
+   * @param {ReturnType<typeof readAccessState>} accessState
    * @param {boolean} [unavailable]
    * @returns {BoardCapabilities}
    */
@@ -171,24 +180,23 @@ function forBoard(input) {
     accessState,
     unavailable = moderationUnavailable(),
   ) {
-    const readonly = isBoardReadOnly(board);
-    if (!jwtEnabled && !accessState.moderator) {
-      return {
-        canOpen: true,
-        canEdit: !unavailable && !readonly && !accessState.banned,
-        canClear: false,
-      };
-    }
-
-    const open =
-      !jwtEnabled || role !== "forbidden" || accessState.moderator === true;
+    const { group, banned } = accessState;
+    const moderator = group === UserGroup.MODERATOR;
+    const open = role !== "forbidden" || moderator;
+    // A moderator joins the coverage index before their socket gets write access.
+    const canDrawWithoutCoverage = !moderator && group >= UserGroup.SPROUT;
+    const canEdit =
+      open &&
+      !banned &&
+      (!unavailable || canDrawWithoutCoverage) &&
+      (!isBoardReadOnly(board) ||
+        moderator ||
+        (jwtEnabled && role === "editor"));
     return {
       canOpen: open,
-      canEdit:
-        open &&
-        !unavailable &&
-        !accessState.banned &&
-        (!readonly || accessState.moderator || isEditCapableRole(role)),
+      canEdit,
+      canUseRestrictedTools:
+        canEdit && (!unavailable || group >= UserGroup.REGULAR),
       canClear: !unavailable && permanentModerator,
     };
   }
@@ -207,16 +215,25 @@ function forBoard(input) {
    */
   function boardState(board) {
     const accessState = readAccessState();
+    const { group } = accessState;
     const unavailable = moderationUnavailable();
     const capabilities = resolveCapabilitiesForAccessState(
       board,
       accessState,
       unavailable,
     );
+    const readOnlyForModeration = unavailable && !capabilities.canEdit;
     return {
-      ...boardStateForCapabilities(board, capabilities),
-      ...(unavailable ? { readonly: true, moderationUnavailable: true } : {}),
-      canBan: accessState.moderator,
+      readonly: isBoardReadOnly(board) || readOnlyForModeration,
+      canEdit: capabilities.canEdit,
+      canClear: capabilities.canClear,
+      canWrite: capabilities.canEdit,
+      ...(capabilities.canEdit && !capabilities.canUseRestrictedTools
+        ? { canUseRestrictedTools: false }
+        : {}),
+      ...(readOnlyForModeration ? { moderationUnavailable: true } : {}),
+      ...(coverageRequired ? { group } : {}),
+      canBan: !accessState.banned && USER_GROUPS[group].maxBanDurationMs > 0,
       canUnban: permanentModerator,
       canGrantTemporaryModerator: permanentModerator,
       canReport: capabilities.canOpen && !accessState.banned,
@@ -233,27 +250,14 @@ function forBoard(input) {
     if (!canOpen()) throw forbidden("access_forbidden");
   }
 
-  /**
-   * @param {BoardCapabilityBoard} board
-   * @param {CapabilityMessage} message
-   * @returns {boolean}
-   */
-  function canApplyBoardMessage(board, message) {
-    return canApplyBoardMessageWithCapabilities(
-      resolveCapabilities(board),
-      message,
-    );
-  }
-
   return {
     canOpen,
     canReport,
     resolveCapabilities,
     boardState,
     requireOpen,
-    canApplyBoardMessage,
-    canBan,
-    moderatorExpiresAt,
+    group: () => readAccessState().group,
+    moderationPresence,
     canUnban: () => permanentModerator,
     canGrantTemporaryModerator: () => permanentModerator,
   };
@@ -272,20 +276,6 @@ function resolveCapabilities(input) {
 }
 
 /**
- * @param {BoardCapabilityBoard} board
- * @param {BoardCapabilities} capabilities
- * @returns {RenderedBoardState}
- */
-function boardStateForCapabilities(board, capabilities) {
-  return {
-    readonly: isBoardReadOnly(board),
-    canEdit: capabilities.canEdit,
-    canClear: capabilities.canClear,
-    canWrite: capabilities.canEdit,
-  };
-}
-
-/**
  * @param {BoardCapabilities} capabilities
  * @param {CapabilityMessage} message
  * @returns {boolean}
@@ -297,12 +287,18 @@ function canApplyBoardMessageWithCapabilities(capabilities, message) {
   if (getMutationType(message) === MutationType.CLEAR) {
     return capabilitiesGrant(capabilities, BOARD_CAPABILITY.CLEAR);
   }
-  return capabilitiesGrant(capabilities, BOARD_CAPABILITY.EDIT);
+  if (!capabilities.canEdit) return false;
+  if (capabilities.canUseRestrictedTools) return true;
+  if (
+    getTool(message.tool)?.requiredCapability ===
+    BOARD_CAPABILITY.RESTRICTED_TOOLS
+  )
+    return false;
+  // The Hand tool can also erase a selection through a batch of deletes.
+  return (
+    !Array.isArray(message._children) ||
+    !message._children.some((child) => child?.type === MutationType.DELETE)
+  );
 }
 
-export {
-  boardStateForCapabilities,
-  canApplyBoardMessageWithCapabilities,
-  forBoard,
-  resolveCapabilities,
-};
+export { canApplyBoardMessageWithCapabilities, forBoard, resolveCapabilities };

@@ -7,6 +7,7 @@ import {
 } from "../../client-data/js/message_tool_metadata.js";
 import { SocketEvents } from "../../client-data/js/socket_events.js";
 import { TOOL_CODE_BY_ID } from "../../client-data/tools/manifest.js";
+import { canApplyBoardMessageWithCapabilities } from "../auth/board_capabilities.mjs";
 import { getBoardSession } from "../board/session.mjs";
 import observability from "../observability/index.mjs";
 import {
@@ -253,7 +254,7 @@ async function handleBroadcastWriteMessage(
   );
   const board = await runtime.getBoard(boardName, config);
   if (!socket.rooms.has(boardName)) return;
-  const boardState = permissions.boardState(board);
+  const boardState = permissions.resolveCapabilities(board);
   if (
     !enforceBroadcastPostNormalization({
       socket,
@@ -268,7 +269,7 @@ async function handleBroadcastWriteMessage(
   ) {
     return;
   }
-  if (!permissions.canApplyBoardMessage(board, normalizedData)) {
+  if (!canApplyBoardMessageWithCapabilities(boardState, normalizedData)) {
     rejectBoardWrite(
       socket,
       board,
