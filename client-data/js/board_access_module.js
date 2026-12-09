@@ -52,10 +52,12 @@ export class AccessModule {
     const Tools = this.getTools();
     const couldEdit = this.canEdit;
     const couldUseRestrictedTools = this.canUseRestrictedTools;
+    const couldClear = this.canClear;
     this.boardState = boardState;
     if (
       couldEdit !== this.canEdit ||
-      couldUseRestrictedTools !== this.canUseRestrictedTools
+      couldUseRestrictedTools !== this.canUseRestrictedTools ||
+      couldClear !== this.canClear
     ) {
       Tools.toolRegistry.current?.onEditAccessChange?.();
     }

@@ -1,4 +1,5 @@
 import MessageCommon from "../../client-data/js/message_common.js";
+import { exceedsBatchChildLimit } from "../../client-data/js/message_limits.js";
 import {
   getToolId,
   getMutationType,
@@ -253,7 +254,13 @@ function normalizeIncomingBatch(raw, maxBoardSize, maxChildren, capabilities) {
   const childSchemas = LIVE_BATCH_CHILD_SCHEMAS[toolCode.value];
   if (!childSchemas) return rejected("unsupported batch tool");
   if (!Array.isArray(raw._children)) return rejected("invalid _children");
-  if (capabilities?.canClear !== true && raw._children.length > maxChildren) {
+  if (
+    exceedsBatchChildLimit(
+      raw._children.length,
+      maxChildren,
+      capabilities?.canClear,
+    )
+  ) {
     return rejected("too many children");
   }
 

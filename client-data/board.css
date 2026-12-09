@@ -520,6 +520,17 @@ dialog.wbo-native-dialog::backdrop {
   pointer-events: none;
 }
 
+.hand-selection-notice {
+  position: absolute;
+  width: max-content;
+  max-width: min(240px, 60vw);
+  padding: 4px 6px;
+  border: 1px solid var(--board-control-border-strong);
+  border-radius: var(--board-control-radius);
+  background: var(--board-control-bg);
+  font-size: 13px;
+}
+
 .hand-selection-button {
   z-index: 3;
   display: grid;
