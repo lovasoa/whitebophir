@@ -270,8 +270,9 @@ test("old timer presence opens editing and departure cancels an interrupted move
       },
     ]);
     const oldTimerBoard = createBoardPage(await oldTimer.newPage(), server);
-    const identityRenewal = oldTimerBoard.page.waitForResponse((response) =>
-      response.url().endsWith("/boards/moderated/identity"),
+    const identityRenewal = oldTimerBoard.page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/boards/moderated/identity",
     );
     await oldTimerBoard.gotoBoard("moderated");
     expect((await identityRenewal).status()).toBe(204);

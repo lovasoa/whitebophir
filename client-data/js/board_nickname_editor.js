@@ -19,7 +19,7 @@ export function createNicknameEditor(getTools, feedback) {
   const element = /** @type {HTMLElement} */ (editorTemplate());
   const trigger = /** @type {HTMLButtonElement} */ (element.firstElementChild);
   const field = /** @type {HTMLElement} */ (element.lastElementChild);
-  field.remove();
+  element.replaceChildren(trigger);
   const input = /** @type {HTMLInputElement} */ (field.firstElementChild);
   const save = /** @type {HTMLButtonElement} */ (field.lastElementChild);
   const { i18n } = getTools();

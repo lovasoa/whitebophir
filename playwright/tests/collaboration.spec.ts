@@ -47,6 +47,22 @@ test("a nickname is edited inline and updates a stationary remote cursor", async
   const viewer = createBoardPage(await context.newPage(), server);
   const board = "editable-nickname";
   try {
+    await Promise.all([
+      boardPage.page.context().addCookies([
+        {
+          name: "wbo-user-secret-v1",
+          value: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          url: server.serverUrl,
+        },
+      ]),
+      context.addCookies([
+        {
+          name: "wbo-user-secret-v1",
+          value: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          url: server.serverUrl,
+        },
+      ]),
+    ]);
     await Promise.all([boardPage.gotoBoard(board), viewer.gotoBoard(board)]);
     await Promise.all([
       boardPage.waitForSocketConnected(),
@@ -63,13 +79,13 @@ test("a nickname is edited inline and updates a stationary remote cursor", async
     const peer = viewer.connectedUsersPanel.locator(
       ".connected-user-row:not(.connected-user-row-self)",
     );
+    await expect(peer).toHaveCount(1);
     await expect(edit).toHaveCSS("text-decoration-line", "none");
     await expect(peer.locator(".nickname-trigger")).toHaveCount(0);
     await edit.hover();
     await expect(edit).toHaveCSS("text-decoration-line", "underline");
     const oldName =
-      (await self.locator(".connected-user-name-text").textContent())?.trim() ??
-      "";
+      (await self.locator(".connected-user-label").textContent())?.trim() ?? "";
     const networkWord = oldName.split(" ")[0];
     const userId = await self.getAttribute("data-user-id");
     await edit.press("Enter");
