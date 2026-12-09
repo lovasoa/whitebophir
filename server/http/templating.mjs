@@ -579,7 +579,14 @@ class RulesTemplate extends Template {
     const coverageDescription =
       params.translations.rules_reputation_keeps_board_writable ??
       TRANSLATIONS.en?.rules_reputation_keeps_board_writable;
-    params.reputationGroups = Object.values(USER_GROUPS).flatMap((group) => {
+    params.reputationGroups = [
+      UserGroup.SPROUT,
+      UserGroup.REGULAR,
+      UserGroup.OLD_TIMER,
+      UserGroup.MODERATOR,
+      UserGroup.PREVIOUSLY_BANNED,
+    ].flatMap((id) => {
+      const group = USER_GROUPS[id];
       if (!group.rulesKey) return [];
       const { maxBanDurationMs } = group;
       const description = (

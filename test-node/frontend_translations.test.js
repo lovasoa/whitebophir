@@ -21,10 +21,22 @@ test("frontend translation catalog covers rendered and runtime UI keys", async (
   const { MODERATION_RULES } = await import(
     "../client-data/js/moderation_rules.js"
   );
+  const { USER_GROUPS } = await import(
+    "../client-data/js/moderation_groups.js"
+  );
   const ruleKeys = MODERATION_RULES.flatMap((rule) => [
     rule.titleKey,
     ...rule.bodyKeys,
   ]);
+  const reputationRuleKeys = [
+    "rules_reputation_title",
+    "rules_reputation_intro",
+    "rules_reputation_keeps_board_writable",
+    "rules_reputation_lower",
+    ...Object.values(USER_GROUPS).flatMap(({ rulesKey }) =>
+      rulesKey ? [rulesKey] : [],
+    ),
+  ];
   const requiredKeys = [
     "personal_information_warning",
     "personal_information_dismiss",
@@ -109,6 +121,7 @@ test("frontend translation catalog covers rendered and runtime UI keys", async (
     "report",
     "report_user",
     ...ruleKeys,
+    ...reputationRuleKeys,
     "selector",
     "share_instructions",
     "size",
@@ -193,6 +206,7 @@ test("frontend translation catalog covers rendered and runtime UI keys", async (
         "moderation_unavailable_message",
         "personal_information_auto_report",
         ...ruleKeys,
+        ...reputationRuleKeys,
         "community_rules_intro",
         "community_rules_warnings",
         "community_rules_bans",
