@@ -10,7 +10,11 @@ import {
   serveBoardPreview,
   serveBoardSvg,
 } from "./routes/board_assets.mjs";
-import { redirectBoardQuery, serveBoardPage } from "./routes/board_page.mjs";
+import {
+  redirectBoardQuery,
+  renewBoardIdentity,
+  serveBoardPage,
+} from "./routes/board_page.mjs";
 import {
   redirectToDefaultBoard,
   redirectToRandomBoard,
@@ -38,6 +42,7 @@ function createWhiteboardHttpHandler() {
     route("/boards", redirectBoardQuery, "boards_redirect"),
     route("/boards/", rejectMissingBoardName, "board_page"),
     route("/boards/{board}.svg", serveBoardSvg, "board_svg"),
+    route("/boards/{board}/identity", renewBoardIdentity, "board_identity"),
     route("/boards/{asset}", serveBoardStaticAsset, "static_file", {
       where: (params) => hasDot(params.asset),
     }),

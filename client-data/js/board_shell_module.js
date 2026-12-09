@@ -390,6 +390,11 @@ export class BoardShellModule {
   }
 
   bindPageLifecycleEvents() {
+    const renewIdentityOnInteraction = () => {
+      void this.getTools().connection.renewIdentity();
+    };
+    document.addEventListener("pointerdown", renewIdentityOnInteraction, true);
+    document.addEventListener("keydown", renewIdentityOnInteraction, true);
     window.addEventListener("focus", () => {
       const Tools = this.getTools();
       if (Tools.messages.unreadCount !== null) Tools.messages.unreadCount = 0;

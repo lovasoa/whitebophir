@@ -287,11 +287,77 @@ test("joining a board replays joined users to the socket and broadcasts newcomer
         secondJoined.map((event) => event.payload.socketId),
         ["socket-1", "socket-2"],
       );
+      const { nickname, nicknameEditable, ...publicPresence } =
+        getRequiredValue(secondJoined[1]).payload;
+      assert.equal(nicknameEditable, true);
+      assert.equal(nickname, null);
       assert.deepEqual(second.broadcasted[0], {
         event: "user_joined",
-        payload: getRequiredValue(secondJoined[1]).payload,
+        payload: publicPresence,
         room: "board-a",
       });
+    },
+  );
+});
+
+test("a nickname updates the same cookie on other boards without changing identity", async () => {
+  await createSocketScenario(
+    { historyDirPrefix: "wbo-users-nickname-" },
+    async ({ connect, invoke }) => {
+      const headers = withUserSecretCookie("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+      const first = await connect({
+        id: "first",
+        headers,
+        query: { board: "board-a" },
+      });
+      const other = await connect({
+        id: "other",
+        headers,
+        remoteAddress: "203.0.113.61",
+        query: { board: "board-b" },
+      });
+      const stranger = await connect({
+        id: "stranger",
+        query: { board: "board-b" },
+      });
+      const before = getRequiredValue(
+        other.emitted.find(({ event }) => event === "user_joined"),
+      ).payload;
+      let reply;
+      /** @param {unknown} result */
+      const ack = (result) => {
+        reply = result;
+      };
+      await invoke(first, "set_nickname", { nickname: "fеrn" }, ack);
+      assert.deepEqual(reply, { ok: false, reason: "invalid" });
+      await invoke(stranger, "set_nickname", { nickname: "fern" }, ack);
+      assert.deepEqual(reply, { ok: false, reason: "unavailable" });
+      await invoke(first, "set_nickname", { nickname: "e\u0301loi" }, ack);
+      assert.deepEqual(reply, { ok: true });
+      const update = getRequiredValue(
+        other.broadcasted[other.broadcasted.length - 1],
+      );
+      assert.equal(update.room, "board-b");
+      assert.equal(update.payload.userId, before.userId);
+      assert.equal(update.payload.networkWord, before.networkWord);
+      assert.equal(update.payload.name, `${before.networkWord} éloi`);
+      assert.equal(update.payload.nicknameEditable, undefined);
+      assert.ok(
+        !stranger.broadcasted.some(
+          ({ payload }) => payload.personalName === "éloi",
+        ),
+      );
+      await invoke(other, "set_nickname", { nickname: null }, ack);
+      assert.deepEqual(reply, { ok: false, reason: "rate_limited" });
+      const reconnected = await connect({
+        id: "reconnected",
+        headers,
+        query: { board: "board-c" },
+      });
+      const self = getRequiredValue(
+        reconnected.emitted.find(({ event }) => event === "user_joined"),
+      ).payload;
+      assert.equal(self.nickname, "éloi");
     },
   );
 });
@@ -1866,13 +1932,6 @@ test("disconnecting from a board broadcasts user_left and cleans the board user 
       });
       await invoke(created, "disconnecting", "transport close");
 
-      assert.deepEqual(created.broadcasted[0], {
-        event: "user_joined",
-        payload: getRequiredValue(
-          created.emitted.find((event) => event.event === "user_joined"),
-        ).payload,
-        room: "board-left",
-      });
       assert.deepEqual(created.broadcasted[1], {
         event: "user_left",
         payload: {

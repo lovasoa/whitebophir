@@ -997,6 +997,79 @@ select {
   white-space: nowrap;
 }
 
+.connected-user-row-renamable .connected-user-main {
+  display: block;
+}
+
+.connected-user-row-renamable {
+  grid-template-columns: 36px minmax(0, 1fr);
+}
+
+.connected-user-row-renamable .connected-user-actions {
+  display: none;
+}
+
+.connected-user-name-text:has(.nickname-field),
+.connected-user-label:has(.nickname-field) {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  width: 100%;
+}
+
+.nickname-editor:has(.nickname-field) {
+  flex: 1;
+  min-width: 0;
+}
+
+.nickname-trigger,
+.nickname-save {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.nickname-trigger {
+  unicode-bidi: isolate;
+}
+
+.nickname-trigger:hover,
+.nickname-trigger:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.nickname-field {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.nickname-field input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  padding: 0 2px;
+  border: 1px solid var(--board-control-border);
+  border-radius: 2px;
+  color: inherit;
+  background: #fff;
+  font: inherit;
+}
+
+.nickname-save:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.nickname-feedback {
+  color: #98442f;
+  font-size: 11px;
+}
+
 .connected-user-row-self {
   border-bottom: 1px solid #d9dde3;
 }

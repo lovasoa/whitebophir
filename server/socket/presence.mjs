@@ -23,7 +23,7 @@ import {
 /** @import { AppBoardState } from "../../types/app-runtime.d.ts" */
 /** @import { Group } from "../../client-data/js/moderation_groups.js" */
 /** @import { ModerationPresence } from "../auth/board_capabilities.mjs" */
-/** @typedef {{socketId: string, userId: string, userSecret: string, name: string, ip: string, userAgent: string, language: string, color: string, size: number, lastTool: string, lastSeen: number, joinedAt: number, position: {x: number, y: number}, canEdit: boolean, canClear: boolean, canBan: boolean, group: Group, canGrantTemporaryModerator: boolean}} BoardUser */
+/** @typedef {{socketId: string, userId: string, userSecret: string, name: string, networkWord: string, nickname: string | null, ip: string, userAgent: string, language: string, color: string, size: number, lastTool: string, lastSeen: number, joinedAt: number, position: {x: number, y: number}, canEdit: boolean, canClear: boolean, canBan: boolean, group: Group, canGrantTemporaryModerator: boolean}} BoardUser */
 /** @typedef {(socket: AppSocket, boardName: string, config: ServerConfig) => string} ResolveClientIp */
 /** @typedef {Pick<AppBoardState, "canEdit" | "canClear" | "canBan" | "group" | "canGrantTemporaryModerator">} UserCapabilities */
 
@@ -123,9 +123,12 @@ function buildUserId(userSecret) {
  * @returns {string}
  */
 function buildUserName(ip, userSecret) {
-  return `${buildPronounceableName(ip || "unknown", 2, 2)} ${buildUserId(
-    userSecret,
-  )}`;
+  return `${buildNetworkWord(ip)} ${buildUserId(userSecret)}`;
+}
+
+/** @param {string} ip */
+function buildNetworkWord(ip) {
+  return buildPronounceableName(ip || "unknown", 2, 2);
 }
 
 /**
@@ -147,6 +150,8 @@ function buildBoardUserRecord(
 ) {
   const userSecret = getSocketUserSecret(socket);
   const ip = resolveClientIp(socket, boardName, config);
+  const userId = buildUserId(userSecret);
+  const networkWord = buildNetworkWord(ip);
   const size = WBOMessageCommon.clampSize(
     parseInt(getSocketQueryValue(socket, "size"), 10),
   );
@@ -155,9 +160,11 @@ function buildBoardUserRecord(
   );
   return {
     socketId: socket.id,
-    userId: buildUserId(userSecret),
+    userId,
     userSecret,
-    name: buildUserName(ip, userSecret),
+    name: `${networkWord} ${userId}`,
+    networkWord,
+    nickname: null,
     ip,
     userAgent: getSocketHeaderValue(socket, "user-agent"),
     language: getSocketHeaderValue(socket, "accept-language"),
@@ -211,13 +218,20 @@ function clearBoardUsers(boardName) {
 
 /**
  * @param {BoardUser} user
+ * @param {boolean} [self]
  * @returns {ConnectedUserPayload}
  */
-function serializeBoardUser(user) {
+function serializeBoardUser(user, self = false) {
+  const personalName = user.nickname ?? user.userId;
   return {
     socketId: user.socketId,
     userId: user.userId,
-    name: user.name,
+    name: `${user.networkWord} ${personalName}`,
+    networkWord: user.networkWord,
+    personalName,
+    ...(self
+      ? { nickname: user.nickname, nicknameEditable: user.userSecret !== "" }
+      : {}),
     color: user.color,
     size: user.size,
     lastTool: user.lastTool,
@@ -270,7 +284,10 @@ function ensureBoardUser(
 function emitBoardUsersToSocket(socket, boardName) {
   const users = getBoardUserMap(boardName);
   users.forEach(function emitUserJoined(user) {
-    socket.emit(SocketEvents.USER_JOINED, serializeBoardUser(user));
+    socket.emit(
+      SocketEvents.USER_JOINED,
+      serializeBoardUser(user, user.socketId === socket.id),
+    );
   });
 }
 
@@ -294,8 +311,17 @@ function emitUserJoinedToBoard(socket, boardName, user) {
  */
 function emitUserUpdatedToBoard(socket, boardName, user) {
   const payload = serializeBoardUser(user);
-  socket.emit(SocketEvents.USER_JOINED, payload);
+  socket.emit(SocketEvents.USER_JOINED, serializeBoardUser(user, true));
   socket.broadcast.to(boardName).emit(SocketEvents.USER_JOINED, payload);
+}
+
+/** @param {string} userSecret */
+function* findBoardUsersBySecret(userSecret) {
+  for (const [boardName, users] of boardUsers) {
+    for (const user of users.values()) {
+      if (user.userSecret === userSecret) yield { boardName, user };
+    }
+  }
 }
 
 /**
@@ -385,6 +411,7 @@ export {
   emitUserJoinedToBoard,
   emitUserUpdatedToBoard,
   ensureBoardUser,
+  findBoardUsersBySecret,
   getBoardUser,
   getBoardUserMap,
   removeBoardUser,

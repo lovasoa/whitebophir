@@ -340,6 +340,10 @@ export type ConnectedUser = {
   socketId: string;
   userId: string;
   name: string;
+  networkWord?: string;
+  personalName?: string;
+  nickname?: string | null;
+  nicknameEditable?: boolean;
   color: string;
   size: number;
   lastTool: string;

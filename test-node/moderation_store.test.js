@@ -6,6 +6,9 @@ const { DatabaseSync } = require("node:sqlite");
 const test = require("node:test");
 const { UserGroup } = require("../client-data/js/moderation_groups.js");
 const {
+  USER_SECRET_MAX_AGE_SECONDS,
+} = require("../server/auth/user_secret_cookie.mjs");
+const {
   createModerationStore,
   openModerationStore,
 } = require("../server/persistence/moderation_store.mjs");
@@ -46,7 +49,7 @@ test("the private moderation database retains exact decisions across reopen", as
         "delete",
       );
       assert.equal(db.prepare("PRAGMA synchronous").get()?.synchronous, 3);
-      assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 3);
+      assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 4);
       for (const [table, userSecret] of Object.entries({
         bans: first.userSecret,
         temporary_moderator_grants: second.userSecret,
@@ -86,7 +89,7 @@ test("the private moderation database retains exact decisions across reopen", as
       );
       assert.deepEqual(store.listBans("other", now), []);
 
-      store.pruneExpiredGrants(6000);
+      store.pruneExpiredState(6000);
       assert.deepEqual(store.listBans("board", 6000), []);
       assert.equal(
         db.prepare("SELECT COUNT(*) AS count FROM bans").get()?.count,
@@ -101,10 +104,64 @@ test("the private moderation database retains exact decisions across reopen", as
           .temporaryModeratorExpiresAt,
         7000,
       );
-      store.pruneExpiredGrants(7000);
+      store.pruneExpiredState(7000);
       assert.equal(
         store.getAccess("board", second.userSecret, "")
           .temporaryModeratorExpiresAt,
+        0,
+      );
+    } finally {
+      store.close();
+    }
+  });
+});
+
+test("nicknames use change time independently of activity and preserve existing moderation state", async () => {
+  await withTemporaryHistoryDir("wbo-nicknames-", async ({ historyDir }) => {
+    const initial = openModerationStore(historyDir);
+    const secret = first.userSecret;
+    const now = 100_000;
+    const year = USER_SECRET_MAX_AGE_SECONDS * 1000;
+    initial.addBan("board", first, now, year);
+    initial.setTemporaryModerator("other", secret, now + year);
+    initial.close();
+    const db = new DatabaseSync(path.join(historyDir, "state", "wbo.sqlite"));
+    db.exec("DROP TABLE nicknames; PRAGMA user_version = 3;");
+    const store = createModerationStore(db);
+    try {
+      assert.equal(
+        store.getAccess("board", secret, "").banExpiresAt,
+        now + year,
+      );
+      assert.equal(
+        store.getAccess("other", secret, "").temporaryModeratorExpiresAt,
+        now + year,
+      );
+      assert.equal(store.getNickname(secret, now), null);
+      assert.equal(store.setNickname(secret, "fern", now), "changed");
+      assert.equal(store.setNickname(secret, null, now + 1), "rate_limited");
+      assert.equal(store.setNickname(secret, "fern", now + 1), "unchanged");
+      store.touchNickname(secret, now + 9_999);
+      assert.equal(store.setNickname(secret, null, now + 10_000), "changed");
+      assert.equal(
+        store.setNickname(secret, "fern", now + 10_001),
+        "rate_limited",
+      );
+      assert.equal(store.setNickname(secret, "fern", now + 20_000), "changed");
+      const active = now + year - 1;
+      store.touchNickname(secret, active);
+      const row = db.prepare("SELECT * FROM nicknames").get();
+      assert.deepEqual(
+        row?.user_id_fingerprint,
+        new Uint8Array(fingerprint(secret)),
+      );
+      assert.ok(row);
+      assert.equal(row.changed_at, now + 20_000);
+      assert.equal(row.last_seen_at, active);
+      assert.equal(store.getNickname(secret, active + year - 1), "fern");
+      store.pruneExpiredState(active + year);
+      assert.equal(
+        db.prepare("SELECT count(*) AS count FROM nicknames").get()?.count,
         0,
       );
     } finally {

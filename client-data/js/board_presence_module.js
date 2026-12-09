@@ -1,5 +1,6 @@
 import { TOOL_ID_BY_CODE } from "../tools/tool-order.js";
 import { FriendStore } from "./board_friend_store.js";
+import { createNicknameEditor } from "./board_nickname_editor.js";
 import { getRequiredElement } from "./board_page_state.js";
 import { VIEWPORT_HASH_SCALE_DECIMALS } from "./board_viewport.js";
 import { getMessageActivityPoint } from "./message_activity_point.js";
@@ -29,6 +30,7 @@ const connectedUserRowTemplate = createUiTemplate(`
         <div class="connected-user-name"><bdi class="connected-user-name-text" dir="auto"><span class="connected-user-friend-marker"></span><span class="connected-user-reputation"></span><span class="connected-user-label"></span></bdi></div>
         <span class="connected-user-meta"><span class="connected-user-time"></span></span>
       </a>
+      <div class="nickname-feedback" aria-live="polite"></div>
     </div>
     <span class="connected-user-actions">
       <button type="button" class="connected-user-action connected-user-friend">
@@ -66,6 +68,8 @@ const activeBanRowTemplate = createUiTemplate(`
  * element: HTMLLIElement, link: HTMLAnchorElement,
  * toolIcon: SVGSVGElement, toolBadge: HTMLSpanElement,
  * name: HTMLElement, friend: HTMLButtonElement, friendMarker: HTMLElement, reputation: HTMLElement,
+ * nameLine: HTMLElement, nicknameFeedback: HTMLElement,
+ * nicknameEditor?: ReturnType<typeof createNicknameEditor>, nicknamePrefix?: Text,
  * meta: HTMLElement, joinedTime: HTMLElement, report: HTMLButtonElement,
  * }} ConnectedUserRow */
 /** @typedef {"minute" | "hour" | "day"} ConnectedUserDurationUnit */
@@ -247,8 +251,11 @@ export class PresenceModule {
       }),
     );
     this.syncFriendStates();
-    if (previous && groupForUser(previous) !== groupForUser(user))
-      this.getTools().toolRegistry.notifyPresenceDisplayChange();
+    if (
+      previous?.name !== user.name ||
+      (previous && groupForUser(previous) !== groupForUser(user))
+    )
+      this.getTools().toolRegistry?.notifyPresenceDisplayChange();
     this.schedulePresenceRender();
   }
 
@@ -427,7 +434,7 @@ function getConnectedUsersList() {
 function getVisibleConnectedUsers(users, currentSocketId) {
   const visible = /** @type {Map<string, ConnectedUser>} */ (new Map());
   for (const user of users.values()) {
-    const identity = `${user.userId}\0${user.name}`;
+    const identity = `${user.userId}\0${user.networkWord ?? user.name}`;
     const current = visible.get(identity);
     if (current && !preferVisibleSocket(user, current, currentSocketId))
       continue;
@@ -882,9 +889,39 @@ function updateConnectedUserRow(Tools, view, user) {
     reputation.textContent = mark;
     reputation.title = emoji ? Tools.i18n.t(labelKey) : "";
   }
-  if (name.textContent !== user.name) name.textContent = user.name;
   const heart = user.friend ? "❤️ " : "";
   if (friendMarker.textContent !== heart) friendMarker.textContent = heart;
+  const canRename =
+    isCurrentSocketUser(Tools, user) &&
+    user.nicknameEditable === true &&
+    !user.disconnectedAt;
+  if (canRename) {
+    if (!view.nicknameEditor) {
+      view.nicknameFeedback.id = "connected-user-nickname-feedback";
+      view.nicknameEditor = createNicknameEditor(
+        () => Tools,
+        view.nicknameFeedback,
+      );
+      view.nicknamePrefix = document.createTextNode("");
+      name.replaceChildren(view.nicknamePrefix, view.nicknameEditor.element);
+      link.before(view.nameLine);
+      row.classList.add("connected-user-row-renamable");
+    }
+    const prefix = `${user.networkWord} `;
+    if (view.nicknamePrefix && view.nicknamePrefix.data !== prefix)
+      view.nicknamePrefix.data = prefix;
+    view.nicknameEditor.update(user);
+  } else {
+    if (view.nicknameEditor) {
+      view.nicknameEditor = undefined;
+      view.nicknamePrefix = undefined;
+      view.nicknameFeedback.removeAttribute("id");
+      view.nicknameFeedback.textContent = "";
+      link.prepend(view.nameLine);
+      row.classList.remove("connected-user-row-renamable");
+    }
+    if (name.textContent !== user.name) name.textContent = user.name;
+  }
 
   const currentIdentityUser = isCurrentIdentityUser(
     Tools,
@@ -1027,6 +1064,8 @@ function createConnectedUserRow(getTools, presence) {
     name: row.querySelector(".connected-user-label"),
     friendMarker: row.querySelector(".connected-user-friend-marker"),
     reputation: row.querySelector(".connected-user-reputation"),
+    nameLine: row.querySelector(".connected-user-name"),
+    nicknameFeedback: row.querySelector(".nickname-feedback"),
     friend: row.querySelector(".connected-user-friend"),
     meta: row.querySelector(".connected-user-meta"),
     joinedTime: row.querySelector(".connected-user-time"),

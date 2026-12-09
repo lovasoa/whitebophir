@@ -1,5 +1,10 @@
 {
   "ar": {
+    "nickname_edit": "تعديل الاسم المستعار في كل اللوحات",
+    "nickname_save": "حفظ الاسم المستعار",
+    "nickname_invalid": "استخدم حتى ٢٤ حرفًا صغيرًا من نظام كتابة واحد، دون مسافات.",
+    "nickname_rate_limited": "انتظر قليلًا قبل تغيير الاسم مرة أخرى.",
+    "nickname_unavailable": "تعذّر حفظ الاسم. حاول مجددًا.",
     "moderation_unavailable_title": "اللوحة للقراءة فقط",
     "moderation_unavailable_message": "نحتاج إلى مزيد من المشرفين: بعض الأشخاص يطلبون من الآخرين معلومات شخصية لا ينبغي مشاركتها. إذا كنت بالغًا وتستخدم الموقع منذ مدة طويلة، فتواصل مع أحد المشرفين للانضمام إلى الفريق.",
     "personal_information_auto_report": "بلاغ تلقائي: نشر {reported} نصًا قد يتضمن معلومات شخصية أو طلبًا لها رغم التحذير. يُرجى مراجعته.",
@@ -149,6 +154,11 @@
     "rules_safety_link": "القواعد والسلامة"
   },
   "be": {
+    "nickname_edit": "Змяніць псеўданім на ўсіх дошках",
+    "nickname_save": "Захаваць псеўданім",
+    "nickname_invalid": "Да 24 малых літар аднаго алфавіта, без прабелаў.",
+    "nickname_rate_limited": "Пачакайце крыху перад наступнай зменай.",
+    "nickname_unavailable": "Не ўдалося захаваць псеўданім. Паспрабуйце яшчэ раз.",
     "moderation_unavailable_title": "Толькі прагляд",
     "moderation_unavailable_message": "Нам патрэбна больш мадэратараў: некаторыя людзі просяць у іншых асабістыя звесткі, якімі нельга дзяліцца. Калі вы паўналетні і даўно карыстаецеся сайтам, звяжыцеся з мадэратарам, каб далучыцца да каманды.",
     "personal_information_auto_report": "Аўтаматычная скарга: {reported} апублікаваў(-ла) тэкст з магчымымі асабістымі звесткамі або просьбай іх даць, нягледзячы на папярэджанне. Праверце яго.",
@@ -298,6 +308,11 @@
     "rules_safety_link": "Правілы і бяспека"
   },
   "ca": {
+    "nickname_edit": "Edita el sobrenom a totes les pissarres",
+    "nickname_save": "Desa el sobrenom",
+    "nickname_invalid": "Fins a 24 lletres minúscules d’un sol alfabet, sense espais.",
+    "nickname_rate_limited": "Espera uns segons abans de tornar-lo a canviar.",
+    "nickname_unavailable": "No s’ha pogut desar. Torna-ho a provar.",
     "moderation_unavailable_title": "Només lectura",
     "moderation_unavailable_message": "Necessitem més moderadors: algunes persones demanen a altres dades personals que no haurien de compartir. Si ets major d’edat i fa temps que utilitzes el lloc, contacta amb un moderador per unir-te a l’equip.",
     "personal_information_auto_report": "Avís automàtic: {reported} ha publicat text que podria compartir o demanar dades personals malgrat l’advertiment. Revisa’l.",
@@ -447,6 +462,11 @@
     "rules_safety_link": "Normes i seguretat"
   },
   "de": {
+    "nickname_edit": "Spitznamen für alle Tafeln bearbeiten",
+    "nickname_save": "Spitznamen speichern",
+    "nickname_invalid": "Bis zu 24 Kleinbuchstaben einer Schrift, ohne Leerzeichen.",
+    "nickname_rate_limited": "Warte kurz, bevor du den Namen erneut änderst.",
+    "nickname_unavailable": "Speichern fehlgeschlagen. Versuche es erneut.",
     "moderation_unavailable_title": "Nur lesen",
     "moderation_unavailable_message": "Wir brauchen mehr Moderatoren: Manche fragen andere nach persönlichen Daten, die privat bleiben sollten. Du bist volljährig und nutzt die Website schon lange? Melde dich beim Moderationsteam, um mitzuhelfen.",
     "personal_information_auto_report": "Automatische Meldung: {reported} hat trotz Warnung Text veröffentlicht, der möglicherweise persönliche Daten enthält oder danach fragt. Bitte prüfen.",
@@ -596,6 +616,11 @@
     "rules_safety_link": "Regeln & Sicherheit"
   },
   "en": {
+    "nickname_edit": "Edit nickname on all boards",
+    "nickname_save": "Save nickname",
+    "nickname_invalid": "Use up to 24 lowercase letters from one script, without spaces.",
+    "nickname_rate_limited": "Wait a few seconds before changing it again.",
+    "nickname_unavailable": "Could not save your nickname. Try again.",
     "moderation_unavailable_title": "Read-only",
     "moderation_unavailable_message": "We need more moderators: some people ask others for personal information they should not share. If you’re an adult and a long-time user, please contact a moderator to join the team.",
     "personal_information_auto_report": "Automatic report: {reported} published text that may share or request personal information despite the warning. Please review it.",
@@ -745,6 +770,11 @@
     "rules_safety_link": "Rules & safety"
   },
   "es": {
+    "nickname_edit": "Editar el apodo en todas las pizarras",
+    "nickname_save": "Guardar apodo",
+    "nickname_invalid": "Usa hasta 24 letras minúsculas de un solo alfabeto, sin espacios.",
+    "nickname_rate_limited": "Espera unos segundos antes de volver a cambiarlo.",
+    "nickname_unavailable": "No se pudo guardar el apodo. Inténtalo de nuevo.",
     "moderation_unavailable_title": "Solo lectura",
     "moderation_unavailable_message": "Necesitamos más moderadores: algunas personas piden a otras datos personales que no deberían compartir. Si eres mayor de edad y llevas tiempo usando el sitio, contacta con un moderador para unirte al equipo.",
     "personal_information_auto_report": "Aviso automático: {reported} ha publicado texto que podría compartir o solicitar datos personales pese a la advertencia. Revísalo.",
@@ -894,6 +924,11 @@
     "rules_safety_link": "Normas y seguridad"
   },
   "fr": {
+    "nickname_edit": "Modifier le pseudo sur tous les tableaux",
+    "nickname_save": "Enregistrer le pseudo",
+    "nickname_invalid": "Utilisez jusqu’à 24 lettres minuscules d’un même alphabet, sans espace.",
+    "nickname_rate_limited": "Attendez quelques secondes avant de le modifier à nouveau.",
+    "nickname_unavailable": "Impossible d’enregistrer le pseudo. Réessayez.",
     "moderation_unavailable_title": "Lecture seule",
     "moderation_unavailable_message": "Nous manquons de modérateurs : certaines personnes demandent aux autres des informations personnelles qu’ils ne devraient pas partager. Si vous êtes adulte et fréquentez le site depuis longtemps, contactez un modérateur pour rejoindre l’équipe.",
     "personal_information_auto_report": "Signalement automatique : {reported} a publié un texte susceptible de partager ou de demander des informations personnelles malgré l’avertissement. Merci de le vérifier.",
@@ -1043,6 +1078,11 @@
     "rules_safety_link": "Règles et sécurité"
   },
   "hu": {
+    "nickname_edit": "Becenév szerkesztése minden táblán",
+    "nickname_save": "Becenév mentése",
+    "nickname_invalid": "Legfeljebb 24 kisbetű egyetlen ábécéből, szóköz nélkül.",
+    "nickname_rate_limited": "Várj néhány másodpercet az újabb módosítás előtt.",
+    "nickname_unavailable": "Nem sikerült menteni a becenevet. Próbáld újra.",
     "moderation_unavailable_title": "Csak olvasható",
     "moderation_unavailable_message": "Több moderátorra van szükségünk: egyesek olyan személyes adatokat kérnek másoktól, amelyeket nem szabadna megosztaniuk. Ha nagykorú vagy és régóta használod az oldalt, jelentkezz egy moderátornál, hogy csatlakozhass a csapathoz.",
     "personal_information_auto_report": "Automatikus bejelentés: {reported} a figyelmeztetés ellenére személyes adatokat esetleg megosztó vagy kérő szöveget tett közzé. Kérjük, ellenőrizd.",
@@ -1192,6 +1232,11 @@
     "rules_safety_link": "Szabályok és biztonság"
   },
   "id": {
+    "nickname_edit": "Ubah nama panggilan di semua papan",
+    "nickname_save": "Simpan nama panggilan",
+    "nickname_invalid": "Gunakan hingga 24 huruf kecil dari satu aksara, tanpa spasi.",
+    "nickname_rate_limited": "Tunggu beberapa detik sebelum mengubahnya lagi.",
+    "nickname_unavailable": "Nama panggilan gagal disimpan. Coba lagi.",
     "moderation_unavailable_title": "Hanya baca",
     "moderation_unavailable_message": "Kami membutuhkan lebih banyak moderator: sebagian orang meminta informasi pribadi yang seharusnya tidak dibagikan orang lain. Jika Anda sudah dewasa dan telah lama menggunakan situs ini, hubungi moderator untuk bergabung dengan tim.",
     "personal_information_auto_report": "Laporan otomatis: {reported} menerbitkan teks yang mungkin membagikan atau meminta informasi pribadi meskipun sudah diperingatkan. Harap periksa.",
@@ -1341,6 +1386,11 @@
     "rules_safety_link": "Aturan & keselamatan"
   },
   "it": {
+    "nickname_edit": "Modifica il soprannome su tutte le lavagne",
+    "nickname_save": "Salva il soprannome",
+    "nickname_invalid": "Usa fino a 24 lettere minuscole di un solo alfabeto, senza spazi.",
+    "nickname_rate_limited": "Aspetta qualche secondo prima di cambiarlo di nuovo.",
+    "nickname_unavailable": "Impossibile salvare il soprannome. Riprova.",
     "moderation_unavailable_title": "Sola lettura",
     "moderation_unavailable_message": "Ci servono più moderatori: alcune persone chiedono ad altri informazioni personali che non dovrebbero condividere. Se sei maggiorenne e frequenti il sito da tempo, contatta un moderatore per unirti al gruppo.",
     "personal_information_auto_report": "Segnalazione automatica: {reported} ha pubblicato un testo che potrebbe condividere o richiedere dati personali nonostante l’avviso. Controllalo.",
@@ -1490,6 +1540,11 @@
     "rules_safety_link": "Regole e sicurezza"
   },
   "ja": {
+    "nickname_edit": "すべてのボードで使うニックネームを編集",
+    "nickname_save": "ニックネームを保存",
+    "nickname_invalid": "同じ種類の文字で24文字まで。大文字と空白は使えません。",
+    "nickname_rate_limited": "再度変更する前に数秒お待ちください。",
+    "nickname_unavailable": "ニックネームを保存できませんでした。もう一度お試しください。",
     "moderation_unavailable_title": "閲覧のみ",
     "moderation_unavailable_message": "モデレーターが不足しています。公開すべきでない個人情報を他の人に尋ねる人がいます。成人で、このサイトを長く利用している方は、モデレーターに連絡してチームへの参加をご相談ください。",
     "personal_information_auto_report": "自動通報：{reported} が警告後も、個人情報の共有や要求に当たる可能性のある文章を投稿しました。確認してください。",
@@ -1639,6 +1694,11 @@
     "rules_safety_link": "ルールと安全"
   },
   "my": {
+    "nickname_edit": "ဘုတ်အားလုံးအတွက် အမည်ပြောင် ပြင်ရန်",
+    "nickname_save": "အမည်ပြောင် သိမ်းရန်",
+    "nickname_invalid": "အက္ခရာစနစ်တစ်မျိုးမှ စာလုံးအသေး ၂၄ လုံးအထိသာ သုံးပါ။ နေရာလွတ် မထည့်ပါနှင့်။",
+    "nickname_rate_limited": "ထပ်မပြောင်းမီ စက္ကန့်အနည်းငယ် စောင့်ပါ။",
+    "nickname_unavailable": "အမည်ပြောင် မသိမ်းနိုင်ပါ။ ထပ်စမ်းကြည့်ပါ။",
     "moderation_unavailable_title": "ကြည့်ရှုရန်သာ",
     "moderation_unavailable_message": "ထိန်းသိမ်းသူများ ထပ်မံလိုအပ်နေပါသည်။ အချို့လူများသည် မမျှဝေသင့်သော ကိုယ်ရေးအချက်အလက်များကို အခြားသူများထံမှ တောင်းဆိုကြသည်။ သင်သည် အရွယ်ရောက်ပြီး ဆိုက်ကို ကြာမြင့်စွာ အသုံးပြုခဲ့သူဖြစ်ပါက အဖွဲ့တွင် ပါဝင်ရန် ထိန်းသိမ်းသူတစ်ဦးကို ဆက်သွယ်ပါ။",
     "personal_information_auto_report": "အလိုအလျောက် တိုင်ကြားချက် — {reported} သည် သတိပေးချက်ရှိသော်လည်း ကိုယ်ရေးအချက်အလက် မျှဝေခြင်း သို့မဟုတ် တောင်းဆိုခြင်း ဖြစ်နိုင်သည့် စာသားကို တင်ခဲ့ပါသည်။ စစ်ဆေးပေးပါ။",
@@ -1788,6 +1848,11 @@
     "rules_safety_link": "စည်းကမ်းနှင့် ဘေးကင်းရေး"
   },
   "pt": {
+    "nickname_edit": "Editar o apelido em todos os quadros",
+    "nickname_save": "Salvar apelido",
+    "nickname_invalid": "Use até 24 letras minúsculas de um só alfabeto, sem espaços.",
+    "nickname_rate_limited": "Espere alguns segundos antes de mudar de novo.",
+    "nickname_unavailable": "Não foi possível salvar o apelido. Tente novamente.",
     "moderation_unavailable_title": "Só leitura",
     "moderation_unavailable_message": "Precisamos de mais moderadores: algumas pessoas pedem a outras dados pessoais que não devem partilhar. Se és adulto e utilizas o site há muito tempo, contacta um moderador para te juntares à equipa.",
     "personal_information_auto_report": "Denúncia automática: {reported} publicou texto que pode partilhar ou pedir dados pessoais apesar do aviso. Verifica-o, por favor.",
@@ -1937,6 +2002,11 @@
     "rules_safety_link": "Regras e segurança"
   },
   "ru": {
+    "nickname_edit": "Изменить псевдоним на всех досках",
+    "nickname_save": "Сохранить псевдоним",
+    "nickname_invalid": "До 24 строчных букв одного алфавита, без пробелов.",
+    "nickname_rate_limited": "Подождите несколько секунд перед следующим изменением.",
+    "nickname_unavailable": "Не удалось сохранить псевдоним. Попробуйте ещё раз.",
     "moderation_unavailable_title": "Только просмотр",
     "moderation_unavailable_message": "Нам нужно больше модераторов: некоторые люди просят у других личные данные, которыми не следует делиться. Если вы совершеннолетний и давно пользуетесь сайтом, свяжитесь с модератором, чтобы присоединиться к команде.",
     "personal_information_auto_report": "Автоматическая жалоба: {reported} опубликовал(а) текст, который может содержать личные данные или просьбу ими поделиться, несмотря на предупреждение. Пожалуйста, проверьте.",
@@ -2086,6 +2156,11 @@
     "rules_safety_link": "Правила и безопасность"
   },
   "sw": {
+    "nickname_edit": "Badili jina la utani kwenye mbao zote",
+    "nickname_save": "Hifadhi jina la utani",
+    "nickname_invalid": "Tumia hadi herufi ndogo 24 za mfumo mmoja wa maandishi, bila nafasi.",
+    "nickname_rate_limited": "Subiri sekunde chache kabla ya kulibadili tena.",
+    "nickname_unavailable": "Jina halikuhifadhiwa. Jaribu tena.",
     "moderation_unavailable_title": "Kusoma tu",
     "moderation_unavailable_message": "Tunahitaji wasimamizi zaidi: baadhi ya watu huwaomba wengine taarifa binafsi ambazo hawapaswi kushiriki. Ikiwa wewe ni mtu mzima na umetumia tovuti kwa muda mrefu, tafadhali wasiliana na msimamizi ili ujiunge na timu.",
     "personal_information_auto_report": "Ripoti ya kiotomatiki: {reported} amechapisha maandishi yanayoweza kushiriki au kuomba taarifa binafsi licha ya onyo. Tafadhali yakague.",
@@ -2235,6 +2310,11 @@
     "rules_safety_link": "Sheria na usalama"
   },
   "th": {
+    "nickname_edit": "แก้ไขชื่อเล่นสำหรับทุกกระดาน",
+    "nickname_save": "บันทึกชื่อเล่น",
+    "nickname_invalid": "ใช้ตัวอักษรจากระบบเดียวกันไม่เกิน 24 ตัว ห้ามใช้ตัวพิมพ์ใหญ่หรือเว้นวรรค",
+    "nickname_rate_limited": "รอสักครู่ก่อนเปลี่ยนชื่ออีกครั้ง",
+    "nickname_unavailable": "บันทึกชื่อเล่นไม่ได้ โปรดลองอีกครั้ง",
     "moderation_unavailable_title": "อ่านได้อย่างเดียว",
     "moderation_unavailable_message": "เราต้องการผู้ดูแลเพิ่ม เพราะมีบางคนขอข้อมูลส่วนตัวที่ผู้อื่นไม่ควรเปิดเผย หากคุณเป็นผู้ใหญ่และใช้เว็บไซต์มานาน โปรดติดต่อผู้ดูแลเพื่อเข้าร่วมทีม",
     "personal_information_auto_report": "รายงานอัตโนมัติ: {reported} เผยแพร่ข้อความที่อาจเปิดเผยหรือขอข้อมูลส่วนตัวแม้มีคำเตือนแล้ว โปรดตรวจสอบ",
@@ -2384,6 +2464,11 @@
     "rules_safety_link": "กฎและความปลอดภัย"
   },
   "uk": {
+    "nickname_edit": "Змінити псевдонім на всіх дошках",
+    "nickname_save": "Зберегти псевдонім",
+    "nickname_invalid": "До 24 малих літер однієї абетки, без пробілів.",
+    "nickname_rate_limited": "Зачекайте кілька секунд перед наступною зміною.",
+    "nickname_unavailable": "Не вдалося зберегти псевдонім. Спробуйте ще раз.",
     "moderation_unavailable_title": "Лише перегляд",
     "moderation_unavailable_message": "Нам потрібно більше модераторів: деякі люди просять в інших особисті дані, якими не слід ділитися. Якщо ви повнолітні й давно користуєтеся сайтом, зв’яжіться з модератором, щоб долучитися до команди.",
     "personal_information_auto_report": "Автоматична скарга: {reported} опублікував(-ла) текст, що може містити особисті дані або прохання ними поділитися, попри попередження. Будь ласка, перевірте.",
@@ -2533,6 +2618,11 @@
     "rules_safety_link": "Правила й безпека"
   },
   "vi": {
+    "nickname_edit": "Sửa biệt danh trên tất cả bảng",
+    "nickname_save": "Lưu biệt danh",
+    "nickname_invalid": "Dùng tối đa 24 chữ thường trong cùng một hệ chữ, không có dấu cách.",
+    "nickname_rate_limited": "Chờ vài giây trước khi đổi lại.",
+    "nickname_unavailable": "Không lưu được biệt danh. Hãy thử lại.",
     "moderation_unavailable_title": "Chỉ xem",
     "moderation_unavailable_message": "Chúng tôi cần thêm kiểm duyệt viên: một số người yêu cầu người khác cung cấp thông tin cá nhân không nên chia sẻ. Nếu bạn đã trưởng thành và dùng trang web lâu năm, hãy liên hệ với kiểm duyệt viên để tham gia nhóm.",
     "personal_information_auto_report": "Báo cáo tự động: {reported} đã đăng văn bản có thể chia sẻ hoặc yêu cầu thông tin cá nhân dù đã có cảnh báo. Vui lòng kiểm tra.",
@@ -2682,6 +2772,11 @@
     "rules_safety_link": "Quy tắc và an toàn"
   },
   "zh-CN": {
+    "nickname_edit": "编辑所有白板上的昵称",
+    "nickname_save": "保存昵称",
+    "nickname_invalid": "最多使用 24 个同一文字系统的字符，不得使用大写字母或空格。",
+    "nickname_rate_limited": "请等几秒再修改。",
+    "nickname_unavailable": "无法保存昵称，请重试。",
     "moderation_unavailable_title": "只读",
     "moderation_unavailable_message": "我们需要更多版主：有些人向他人索取不应公开的个人信息。没有版主在线时，白板暂停编辑。",
     "personal_information_auto_report": "自动举报：{reported} 在收到警告后仍发布了可能分享或索取个人信息的文字。请核查。",
@@ -2831,6 +2926,11 @@
     "rules_safety_link": "规则与安全"
   },
   "zh-TW": {
+    "nickname_edit": "編輯所有白板上的暱稱",
+    "nickname_save": "儲存暱稱",
+    "nickname_invalid": "最多使用 24 個同一文字系統的字元，不可使用大寫字母或空格。",
+    "nickname_rate_limited": "請等幾秒再修改。",
+    "nickname_unavailable": "無法儲存暱稱，請再試一次。",
     "moderation_unavailable_title": "唯讀",
     "moderation_unavailable_message": "我們需要更多版主：有些人向他人索取不應公開的個人資訊。沒有版主在線上時，白板暫停編輯。",
     "personal_information_auto_report": "自動檢舉：{reported} 在收到警告後仍發布了可能分享或索取個人資訊的文字。請查核。",
@@ -2980,6 +3080,11 @@
     "rules_safety_link": "規則與安全"
   },
   "pl": {
+    "nickname_edit": "Zmień pseudonim na wszystkich tablicach",
+    "nickname_save": "Zapisz pseudonim",
+    "nickname_invalid": "Użyj do 24 małych liter z jednego alfabetu, bez spacji.",
+    "nickname_rate_limited": "Odczekaj kilka sekund przed kolejną zmianą.",
+    "nickname_unavailable": "Nie udało się zapisać pseudonimu. Spróbuj ponownie.",
     "moderation_unavailable_title": "Tylko odczyt",
     "moderation_unavailable_message": "Potrzebujemy więcej moderatorów: niektórzy proszą innych o dane osobowe, których nie powinni udostępniać. Jeśli jesteś osobą pełnoletnią i od dawna korzystasz ze strony, skontaktuj się z moderatorem, aby dołączyć do zespołu.",
     "personal_information_auto_report": "Zgłoszenie automatyczne: {reported} mimo ostrzeżenia opublikował(a) tekst, który może zawierać dane osobowe lub prośbę o nie. Prosimy o sprawdzenie.",

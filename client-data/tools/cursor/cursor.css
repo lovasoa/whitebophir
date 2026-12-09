@@ -96,6 +96,8 @@
 }
 
 .opcursor-name {
+  unicode-bidi: isolate;
+  direction: ltr;
   overflow: hidden;
   max-width: 140px;
   color: #111827;

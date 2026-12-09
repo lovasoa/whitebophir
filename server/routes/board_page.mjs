@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { requiresModerationCoverage } from "../auth/board_capabilities.mjs";
+import { getUserSecretFromCookieHeader } from "../auth/user_secret_cookie.mjs";
 import { getLoadedBoard } from "../board/registry.mjs";
 import observability from "../observability/index.mjs";
 import { readBoardDocumentState } from "../persistence/svg_board_store.mjs";
@@ -15,6 +16,7 @@ import {
   pinServedBoardBaseline,
   requireBoardDocumentNames,
   requireBoardQueryName,
+  setBoardUserSecretCookie,
 } from "./board_http_helpers.mjs";
 
 const { tracing } = observability;
@@ -337,4 +339,44 @@ async function streamStoredSvgBoardDocument(
   }
 }
 
-export { redirectBoardQuery, serveBoardPage };
+/** @param {HttpRouteContext} ctx */
+function renewBoardIdentity(ctx) {
+  const { request, response, runtime } = ctx;
+  response.setHeader("Cache-Control", "no-store");
+  // A cross-origin form can't set this header; the route doesn't allow CORS.
+  if (
+    request.method !== "POST" ||
+    request.headers["x-wbo-identity"] !== "renew"
+  ) {
+    response.writeHead(403).end();
+    return;
+  }
+  const page = resolveBoardPageRequest(ctx);
+  if (page.kind !== "document") {
+    response.writeHead(404).end();
+    return;
+  }
+  const secret = getUserSecretFromCookieHeader(request.headers.cookie);
+  if (!secret) {
+    // The HTML may have been served by a cache without an identity cookie.
+    ensureBoardUserSecretCookie(
+      request,
+      response,
+      ctx.publicUrl,
+      runtime.config,
+    );
+    response.writeHead(201).end();
+    return;
+  }
+  runtime.moderation.touchNickname(secret, Date.now());
+  setBoardUserSecretCookie(
+    request,
+    response,
+    ctx.publicUrl,
+    runtime.config,
+    secret,
+  );
+  response.writeHead(204).end();
+}
+
+export { redirectBoardQuery, renewBoardIdentity, serveBoardPage };

@@ -6,6 +6,7 @@ import {
   MAX_REPUTATION_DAYS,
   reputationGroup,
 } from "../../client-data/js/moderation_groups.js";
+import { USER_SECRET_MAX_AGE_SECONDS } from "../auth/user_secret_cookie.mjs";
 
 /** @import { ActiveBan } from "../../types/app-runtime.d.ts" */
 /** @import { Group } from "../../client-data/js/moderation_groups.js" */
@@ -13,17 +14,36 @@ import {
 /** @typedef {ReturnType<typeof createModerationStore>} ModerationStore */
 /** @typedef {{userSecret: string, ip: string, name: string, moderationRule?: string}} BanTarget */
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const DAY_MS = 86_400_000;
+const NICKNAME_CHANGE_INTERVAL_MS = 10_000;
+const IDENTITY_IDLE_MS = USER_SECRET_MAX_AGE_SECONDS * 1000;
 
 /** @param {DatabaseSync} db */
 function migrate(db) {
   const version = db.prepare("PRAGMA user_version").get()?.user_version;
   if (version === SCHEMA_VERSION) return;
-  if (version !== 0 && version !== 1 && version !== 2) {
+  if (version !== 0 && version !== 1 && version !== 2 && version !== 3) {
     throw new Error(`Unsupported moderation database version: ${version}`);
   }
   db.exec("BEGIN IMMEDIATE");
+  if (version < 3) migrateReputationTables(db, version);
+  db.exec(`
+    CREATE TABLE nicknames (
+      user_id_fingerprint BLOB NOT NULL PRIMARY KEY
+        CHECK (length(user_id_fingerprint) = 32),
+      nickname TEXT CHECK (length(nickname) BETWEEN 1 AND 24),
+      changed_at INTEGER NOT NULL,
+      last_seen_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX nicknames_by_last_seen ON nicknames (last_seen_at);
+    PRAGMA user_version = ${SCHEMA_VERSION};
+    COMMIT;
+  `);
+}
+
+/** @param {DatabaseSync} db @param {number} version */
+function migrateReputationTables(db, version) {
   if (version !== 0) {
     db.exec(`
       ALTER TABLE bans RENAME TO legacy_bans;
@@ -84,8 +104,6 @@ function migrate(db) {
     CREATE INDEX bans_by_board_expiry ON bans (board, expires_at);
     CREATE INDEX grants_by_expiry ON temporary_moderator_grants (expires_at);
     CREATE INDEX connections_by_identity ON user_connections (board, user_id_fingerprint, connected_at);
-    PRAGMA user_version = ${SCHEMA_VERSION};
-    COMMIT;
   `);
 }
 
@@ -196,7 +214,60 @@ export function createModerationStore(db) {
       );
     }
 
+    const readNickname = db.prepare(`
+      SELECT nickname, changed_at FROM nicknames
+      WHERE user_id_fingerprint = ? AND last_seen_at > ?
+    `);
+    const writeNickname = db.prepare(`
+      INSERT INTO nicknames (user_id_fingerprint, nickname, changed_at, last_seen_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT (user_id_fingerprint) DO UPDATE SET
+        nickname = excluded.nickname,
+        changed_at = excluded.changed_at,
+        last_seen_at = excluded.last_seen_at
+    `);
+    const touchNickname = db.prepare(`
+      UPDATE nicknames SET last_seen_at = ?
+      WHERE user_id_fingerprint = ? AND last_seen_at > ?
+    `);
+    const pruneNicknames = db.prepare(
+      "DELETE FROM nicknames WHERE last_seen_at <= ?",
+    );
+
     return {
+      /** @param {string} userSecret @param {number} now */
+      getNickname(userSecret, now) {
+        return userSecret
+          ? /** @type {string | null} */ (
+              readNickname.get(
+                fingerprintUserId(userSecret),
+                now - IDENTITY_IDLE_MS,
+              )?.nickname ?? null
+            )
+          : null;
+      },
+      /** @param {string} userSecret @param {string | null} nickname @param {number} now */
+      setNickname(userSecret, nickname, now) {
+        const key = fingerprintUserId(userSecret);
+        const previous = readNickname.get(key, now - IDENTITY_IDLE_MS);
+        if ((previous?.nickname ?? null) === nickname) return "unchanged";
+        if (
+          previous &&
+          now - Number(previous.changed_at) < NICKNAME_CHANGE_INTERVAL_MS
+        )
+          return "rate_limited";
+        // Keep a cleared row so resetting cannot bypass the change limit.
+        writeNickname.run(key, nickname, now, now);
+        return "changed";
+      },
+      /** @param {string} userSecret @param {number} now */
+      touchNickname(userSecret, now) {
+        touchNickname.run(
+          now,
+          fingerprintUserId(userSecret),
+          now - IDENTITY_IDLE_MS,
+        );
+      },
       /**
        * @param {string} boardName @param {string} userSecret @param {string} ip
        * @param {boolean} [withReputation]
@@ -289,8 +360,9 @@ export function createModerationStore(db) {
         else setGrant.run(board, fingerprint, expiresAt);
       },
       /** @param {number} now */
-      pruneExpiredGrants(now) {
+      pruneExpiredState(now) {
         pruneGrants.run(now);
+        pruneNicknames.run(now - IDENTITY_IDLE_MS);
       },
       close() {
         db.close();
