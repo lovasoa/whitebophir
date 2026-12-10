@@ -56,3 +56,57 @@ test.describe("index page board naming", () => {
     ).toBeVisible();
   });
 });
+
+test("recent boards recover old names and record visits after pageshow", async ({
+  page,
+  server,
+}, testInfo) => {
+  const home = rootUrl(server.serverUrl);
+  const links = page.locator("#recent-boards a");
+  await page.goto(home);
+  await page.evaluate(() => {
+    localStorage.setItem(
+      "recent-boards",
+      JSON.stringify(["Team Café", "team-café", "Board--Two", "???"]),
+    );
+  });
+  await page.reload();
+  await expect(links).toHaveText(["team-café", "board-two"]);
+  await expect(links.first()).toHaveAttribute(
+    "href",
+    `boards/${encodeURIComponent("team-café")}`,
+  );
+
+  await page.addInitScript(() => {
+    window.addEventListener("pageshow", () => {
+      document.documentElement.dataset.pageShown = "true";
+    });
+  });
+  let releaseRuntime!: () => void;
+  const runtimeCanLoad = new Promise<void>((resolve) => {
+    releaseRuntime = resolve;
+  });
+  await page.route("**/js/board.js", async (route) => {
+    await runtimeCanLoad;
+    await route.continue();
+  });
+
+  try {
+    await page.goto(`${server.serverUrl}/boards/fresh-board`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-page-shown",
+      "true",
+    );
+  } finally {
+    releaseRuntime();
+  }
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-board-phase",
+    "ready",
+  );
+  await page.goto(home);
+  await expect(links).toHaveText(["fresh-board", "team-café", "board-two"]);
+  await page.screenshot({ path: testInfo.outputPath("recent-boards.png") });
+});

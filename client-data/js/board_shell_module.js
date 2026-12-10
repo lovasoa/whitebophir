@@ -61,19 +61,13 @@ export class BoardShellModule {
   initializePageChrome() {
     document.documentElement.dataset.activeToolSecondary = "false";
     this.bindBoardNotice();
-    this.trackRecentBoardsOnPageShow();
+    this.saveBoardNameToLocalStorage();
     this.bindRenderedTools();
     this.applyInitialBoardState();
     this.bindPresencePanel();
     this.bindPreferenceControls();
     this.bindPageLifecycleEvents();
     this.bindMenuDrag();
-  }
-
-  trackRecentBoardsOnPageShow() {
-    window.addEventListener("pageshow", () => {
-      this.saveBoardNameToLocalStorage();
-    });
   }
 
   bindBoardNotice() {
@@ -103,6 +97,7 @@ export class BoardShellModule {
   saveBoardNameToLocalStorage() {
     const Tools = this.getTools();
     const boardName = Tools.identity.boardName;
+    if (boardName === "anonymous") return;
     const key = "recent-boards";
     let recentBoards;
     try {
@@ -115,7 +110,13 @@ export class BoardShellModule {
       });
     }
     recentBoards = updateRecentBoards(recentBoards, boardName);
-    localStorage.setItem(key, JSON.stringify(recentBoards));
+    try {
+      localStorage.setItem(key, JSON.stringify(recentBoards));
+    } catch (e) {
+      this.logBoardEvent("warn", "boot.recent_boards_save_failed", {
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
   }
 
   bindRenderedTools() {
@@ -390,6 +391,10 @@ export class BoardShellModule {
   }
 
   bindPageLifecycleEvents() {
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted) this.saveBoardNameToLocalStorage();
+    });
+
     window.addEventListener("focus", () => {
       const Tools = this.getTools();
       if (Tools.messages.unreadCount !== null) Tools.messages.unreadCount = 0;

@@ -1,4 +1,4 @@
-import { isValidBoardName } from "./board_name.js";
+import { canonicalizeBoardName, isValidBoardName } from "./board_name.js";
 import { errorLogFields, logFrontendEvent } from "./frontend_logging.js";
 
 /** @typedef {import("../../types/app-runtime").AppBoardState} BoardState */
@@ -101,9 +101,15 @@ export function resolveBoardName(pathname) {
  */
 export function normalizeRecentBoards(value) {
   if (!Array.isArray(value)) return [];
-  return value.filter(
-    (name) => typeof name === "string" && name !== "" && isValidBoardName(name),
-  );
+  const recentBoards = new Set();
+  for (const name of value) {
+    const boardName = canonicalizeBoardName(name);
+    if (boardName !== "anonymous" && isValidBoardName(boardName)) {
+      recentBoards.add(boardName);
+      if (recentBoards.size === 20) break;
+    }
+  }
+  return [...recentBoards];
 }
 
 /**
@@ -112,17 +118,10 @@ export function normalizeRecentBoards(value) {
  * @returns {string[]}
  */
 export function updateRecentBoards(storedBoards, boardName) {
-  if (boardName.toLowerCase() === "anonymous")
-    return normalizeRecentBoards(storedBoards);
-  /** @type {Set<string>} */
-  const seen = new Set();
-  const recentBoards = normalizeRecentBoards(storedBoards).filter((name) => {
-    if (seen.has(name)) return false;
-    seen.add(name);
-    return name !== boardName;
-  });
-  recentBoards.unshift(boardName);
-  return recentBoards.slice(0, 20);
+  return normalizeRecentBoards([
+    boardName,
+    ...(Array.isArray(storedBoards) ? storedBoards : []),
+  ]);
 }
 
 /**

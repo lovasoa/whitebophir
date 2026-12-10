@@ -1,14 +1,27 @@
 #!/usr/bin/env node
-// Standalone offline converter. Requires only Node.js; do not run alongside WBO.
+// Offline converter. Requires only Node.js; do not run alongside WBO.
+import { createHash } from "node:crypto";
 import {
   link,
+  lstat,
+  mkdir,
   mkdtemp,
+  open,
   readdir,
   readFile,
   rm,
+  stat,
+  unlink,
   writeFile,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import {
+  BOARD_SVG_BACKUP_SUFFIX,
+  canonicalizeBoardName,
+  decodeBoardName,
+  isValidBoardName,
+} from "../client-data/js/board_name.js";
+import { boardSvgPath } from "../server/persistence/svg_board_paths.mjs";
 
 /** @param {string} text */
 function xml(text) {
@@ -61,8 +74,8 @@ function itemTransform(item) {
   return [1, 0, 0, 1, units(item.deltax ?? 0), units(item.deltay ?? 0)];
 }
 
-/** @param {any} board */
-function convert(board) {
+/** @param {any} board @param {string} sourceAttribute */
+function convert(board, sourceAttribute) {
   if (!board || typeof board !== "object" || Array.isArray(board)) {
     throw new Error("expected a JSON object keyed by item ID");
   }
@@ -173,38 +186,161 @@ function convert(board) {
   }
   return (
     `<svg id="canvas" xmlns="http://www.w3.org/2000/svg" version="1.1" width="${width}" height="${height}" ` +
-    `data-wbo-format="whitebophir-svg-v2" data-wbo-seq="0" data-wbo-readonly="${metadata?.readonly === true}">` +
+    `data-wbo-format="whitebophir-svg-v2" data-wbo-seq="0" data-wbo-readonly="${metadata?.readonly === true}"${sourceAttribute}>` +
     `<defs id="defs"></defs><g id="drawingArea">${tags.join("")}</g><g id="cursors"></g></svg>`
   );
+}
+
+/** @param {string} name @param {number} suffix */
+function suffixedName(name, suffix) {
+  const chars = Array.from(name);
+  while (chars.length > 0) {
+    const candidate = `${chars.join("").replace(/-+$/, "")}-${suffix}`;
+    if (isValidBoardName(candidate)) return candidate;
+    chars.pop();
+  }
+  return `legacy-board-${suffix}`;
+}
+
+/** @param {string} target */
+async function findExistingSvg(target) {
+  for (const path of [target, target + BOARD_SVG_BACKUP_SUFFIX]) {
+    try {
+      return { path, isFile: (await lstat(path)).isFile() };
+    } catch (error) {
+      if (/** @type {NodeJS.ErrnoException} */ (error).code !== "ENOENT")
+        throw error;
+    }
+  }
+  return null;
+}
+
+/** @param {string} path @param {string} sourceAttribute */
+async function wasPublished(path, sourceAttribute) {
+  // Recognize an interrupted run that published the SVG before archiving JSON.
+  const file = await open(path, "r");
+  try {
+    const buffer = Buffer.alloc(512);
+    const { bytesRead } = await file.read(buffer);
+    const start = buffer.toString("utf8", 0, bytesRead);
+    const tagEnd = start.indexOf(">");
+    return tagEnd > 0 && start.slice(0, tagEnd).includes(sourceAttribute);
+  } finally {
+    await file.close();
+  }
+}
+
+/** @param {string} directory @param {string} filename */
+async function archiveSource(directory, filename) {
+  const archive = join(directory, "wbo-backup-legacy-json");
+  const source = join(directory, filename);
+  const backup = join(archive, filename);
+  await mkdir(archive, { recursive: true });
+  try {
+    await link(source, backup);
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== "EEXIST")
+      throw error;
+    const [original, archived] = await Promise.all([
+      stat(source),
+      stat(backup),
+    ]);
+    if (original.dev !== archived.dev || original.ino !== archived.ino)
+      throw new Error(`archive already contains another ${filename}`);
+  }
+  await unlink(source);
+}
+
+/** @param {string} directory @param {string} target @param {string} svg */
+async function publishSvg(directory, target, svg) {
+  const staging = await mkdtemp(join(directory, ".wbo-migrate-"));
+  try {
+    const file = join(staging, "board.svg");
+    await writeFile(file, svg, { flag: "wx" });
+    // Publish the complete file without replacing a board if one appears.
+    await link(file, target);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
 }
 
 /** @param {string} directory */
 async function migrate(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
-  const names = new Set(entries.map(({ name }) => name));
-  for (const entry of entries) {
-    if (!entry.isFile() || !/^board-.+\.json$/s.test(entry.name)) continue;
-    const target = `${entry.name.slice(0, -5)}.svg`;
-    if (names.has(target) || names.has(`${target}.bak`)) {
-      console.log(`Skipped ${entry.name}: SVG or recovery file already exists`);
-      continue;
-    }
+  const sources = entries
+    .filter((entry) => entry.isFile())
+    .map(({ name }) => name)
+    .sort()
+    .flatMap((filename) => {
+      const stem = /^board-(.+)\.json$/s.exec(filename)?.[1];
+      if (!stem) return [];
+      const name = canonicalizeBoardName(decodeBoardName(stem) ?? stem);
+      return [{ filename, stem, name }];
+    });
+  // Give a board already named canonically first claim to its existing URL.
+  sources.sort((a, b) => Number(b.stem === b.name) - Number(a.stem === a.name));
+  const reserved = new Set(sources.map(({ name }) => name));
+  reserved.add("anonymous");
+
+  for (const { filename, stem, name } of sources) {
     try {
-      const svg = convert(
-        JSON.parse(await readFile(join(directory, entry.name), "utf8")),
-      );
-      const staging = await mkdtemp(join(directory, ".wbo-migrate-"));
-      try {
-        const file = join(staging, "board.svg");
-        await writeFile(file, svg, { flag: "wx" });
-        // Publish the complete file without replacing a board if one appears.
-        await link(file, join(directory, target));
-      } finally {
-        await rm(staging, { recursive: true, force: true });
+      const hash = createHash("sha256").update(filename).digest("hex");
+      const sourceAttribute = ` data-wbo-migrated-from="${hash}"`;
+      const canUseName =
+        isValidBoardName(name) && (name !== "anonymous" || stem === name);
+      let suffix = 2;
+      const nextName = () => {
+        let candidate;
+        do {
+          candidate = suffixedName(name, suffix++);
+        } while (reserved.has(candidate));
+        return candidate;
+      };
+      let destination = canUseName ? name : nextName();
+      while (true) {
+        const target = boardSvgPath(destination, directory);
+        const file = basename(target);
+        const existing = await findExistingSvg(target);
+        if (existing && stem === destination) {
+          console.log(
+            `Skipped ${filename}: ${basename(existing.path)} already exists`,
+          );
+          break;
+        }
+        if (
+          !existing ||
+          (existing.isFile &&
+            (await wasPublished(existing.path, sourceAttribute)))
+        ) {
+          const renamed = stem !== destination;
+          if (!existing) {
+            const json = await readFile(join(directory, filename), "utf8");
+            await publishSvg(
+              directory,
+              target,
+              convert(JSON.parse(json), renamed ? sourceAttribute : ""),
+            );
+          }
+          // Startup expects JSON in the history root to have a same-name SVG.
+          if (renamed) await archiveSource(directory, filename);
+          if (destination !== name || !canUseName) {
+            const reason = canUseName
+              ? "Board name collision"
+              : "Unusable board name";
+            console.error(
+              `${reason} for ${JSON.stringify(filename)}. Migrated to ${file}. Use /boards/${encodeURIComponent(destination)}`,
+            );
+          } else {
+            console.log(`Migrated ${filename} to ${file}`);
+          }
+          break;
+        }
+        destination = nextName();
       }
-      console.log(`Migrated ${entry.name} to ${target}`);
     } catch (error) {
-      console.error(`Could not migrate ${entry.name}: ${String(error)}`);
+      console.error(
+        `Could not migrate ${JSON.stringify(filename)}: ${String(error)}`,
+      );
       process.exitCode = 1;
     }
   }
