@@ -139,10 +139,11 @@ A crash can lose edits since the last completed SVG save.
 `state/wbo.sqlite` stores ban history, temporary grants, and board connection
 timestamps. Include it in backups.
 
-When upgrading a directory with old `board-*.json` files, stop WBO and run
+With WBO stopped, convert old `board-*.json` files by running
 `node scripts/migrate-json-boards.mjs /path/to/history` as the board directory
-owner before restarting. The script needs only Node.js. It keeps the JSON
-originals and skips boards that already have an SVG or `.svg.bak` file.
+owner. Existing SVGs and recovery files are kept. Originals for renamed boards
+move to `wbo-backup-legacy-json`. If a board needs a suffix, the converter
+prints its replacement URL.
 
 Failed loads leave unreadable SVGs in place; a validated `.svg.bak` replaces
 them after quarantine. Staging files are not backups.
