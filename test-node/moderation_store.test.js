@@ -143,7 +143,7 @@ test("nicknames use change time independently of activity and preserve existing 
       assert.equal(store.setNickname(secret, "fern", now + 1), "unchanged");
       const halfDay = 12 * 60 * 60 * 1000;
       assert.equal(store.setNickname("other", "fern", now), "taken");
-      assert.equal(store.setNickname("other", "alba", now), "taken");
+      assert.equal(store.setNickname("other", "alba", now), "changed");
       assert.equal(store.getNickname(secret, now + halfDay - 1), "fern");
       assert.equal(
         store.setNickname(secret, null, now + halfDay - 1),

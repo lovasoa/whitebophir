@@ -289,7 +289,7 @@ test("joining a board replays joined users to the socket and broadcasts newcomer
       );
       const { nickname, nicknameEditable, ...publicPresence } =
         getRequiredValue(secondJoined[1]).payload;
-      assert.equal(nicknameEditable, true);
+      assert.equal(nicknameEditable, false);
       assert.equal(nickname, null);
       assert.deepEqual(second.broadcasted[0], {
         event: "user_joined",
@@ -302,9 +302,15 @@ test("joining a board replays joined users to the socket and broadcasts newcomer
 
 test("a nickname updates the same cookie on other boards without changing identity", async () => {
   await createSocketScenario(
-    { historyDirPrefix: "wbo-users-nickname-" },
-    async ({ connect, invoke }) => {
-      const headers = withUserSecretCookie("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    {
+      historyDirPrefix: "wbo-users-nickname-",
+      config: { MODERATOR_REQUIRED_BOARDS: ["board-a", "board-b"] },
+    },
+    async ({ connect, invoke, moderation }) => {
+      const secret = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+      for (const board of ["board-a", "board-b"])
+        moderation.recordConnection(board, secret, "", Date.now() - 86_400_000);
+      const headers = withUserSecretCookie(secret);
       const first = await connect({
         id: "first",
         headers,
@@ -318,6 +324,7 @@ test("a nickname updates the same cookie on other boards without changing identi
       });
       const stranger = await connect({
         id: "stranger",
+        headers: withUserSecretCookie("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
         query: { board: "board-b" },
       });
       const before = getRequiredValue(
@@ -340,11 +347,11 @@ test("a nickname updates the same cookie on other boards without changing identi
       assert.equal(update.room, "board-b");
       assert.equal(update.payload.userId, before.userId);
       assert.equal(update.payload.networkWord, before.networkWord);
-      assert.equal(update.payload.name, `${before.networkWord} éloi`);
+      assert.equal(update.payload.name, `${before.networkWord} @éloi`);
       assert.equal(update.payload.nicknameEditable, undefined);
       assert.ok(
         !stranger.broadcasted.some(({ payload }) =>
-          payload.name?.endsWith(" éloi"),
+          payload.name?.endsWith(" @éloi"),
         ),
       );
       await invoke(other, "set_nickname", { nickname: null }, ack);
@@ -2304,7 +2311,12 @@ test("report_user notifies connected moderators about reporter and reported user
         ]),
       },
     },
-    async ({ connect, handler, invoke, sockets }) => {
+    async ({ connect, handler, moderation, sockets }) => {
+      moderation.setNickname(
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "fern",
+        Date.now(),
+      );
       const moderator = await connect({
         id: "socket-report-notice-mod",
         headers: withUserSecretCookie(moderatorSecret),
@@ -2322,11 +2334,10 @@ test("report_user notifies connected moderators about reporter and reported user
         query: { board: "board-report-moderator-notice", tool: "hand" },
       });
 
-      await invoke(reported, "set_nickname", { nickname: "fern" }, () => {});
       const displayName = getRequiredValue(
         reported.broadcasted[reported.broadcasted.length - 1],
       ).payload.name;
-      assert.match(displayName, / fern$/);
+      assert.match(displayName, / @fern$/);
 
       handler(
         reporter,
@@ -3047,7 +3058,8 @@ test("active ban details sync on connect and only permanent moderators can unban
         BOARD_MODERATORS: new Map([[boardName, new Set([moderatorSecret])]]),
       },
     },
-    async ({ connect, invoke, test: socketTest }) => {
+    async ({ connect, invoke, moderation, test: socketTest }) => {
+      moderation.setNickname(targetSecret, "fern", Date.now());
       const moderator = await connect({
         id: "ban-mod",
         remoteAddress: "203.0.113.1",
@@ -3079,11 +3091,10 @@ test("active ban details sync on connect and only permanent moderators can unban
         ).payload;
       assert.equal(lastState(secretPeer).canEdit, true);
       assert.equal(lastState(ipPeer).canEdit, true);
-      await invoke(target, "set_nickname", { nickname: "fern" }, () => {});
       const targetName = getRequiredValue(
         target.broadcasted[target.broadcasted.length - 1],
       ).payload.name;
-      assert.match(targetName, / fern$/);
+      assert.match(targetName, / @fern$/);
       await invoke(moderator, "report_user", {
         socketId: target.socket.id,
         banDurationMs: 900_000,

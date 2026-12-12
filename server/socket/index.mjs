@@ -759,7 +759,7 @@ async function handleSocketConnection(socket, config, moderation) {
       if (typeof ack !== "function") return;
       const user = getBoardUserMap(boardName).get(socket.id);
       if (
-        !user?.userSecret ||
+        !user?.nicknameEditable ||
         !boardPermissionsForSocket(
           config,
           boardName,

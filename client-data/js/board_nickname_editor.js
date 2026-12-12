@@ -98,8 +98,8 @@ export function createNicknameEditor(tools, feedback) {
     /** @param {ConnectedUser} current */
     update(current) {
       user = current;
-      const word = current.nickname ?? current.userId;
       const network = `${current.networkWord} `;
+      const word = current.name.slice(network.length);
       if (prefix.data !== network) prefix.data = network;
       if (trigger.textContent !== word) {
         trigger.textContent = word;

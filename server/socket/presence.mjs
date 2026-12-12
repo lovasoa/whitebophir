@@ -12,10 +12,7 @@ import {
 } from "../../client-data/js/moderation_groups.js";
 import { SocketEvents } from "../../client-data/js/socket_events.js";
 import { TOOL_CODE_BY_ID } from "../../client-data/tools/manifest.js";
-import {
-  buildPronounceableName,
-  buildUserId,
-} from "../shared/pronounceable_name.mjs";
+import { buildPronounceableName } from "../shared/pronounceable_name.mjs";
 import {
   getSocketHeaderValue,
   getSocketQueryValue,
@@ -26,7 +23,7 @@ import {
 /** @import { AppBoardState } from "../../types/app-runtime.d.ts" */
 /** @import { Group } from "../../client-data/js/moderation_groups.js" */
 /** @import { ModerationPresence } from "../auth/board_capabilities.mjs" */
-/** @typedef {{socketId: string, userId: string, userSecret: string, readonly name: string, readonly generatedName: string, networkWord: string, nickname: string | null, ip: string, userAgent: string, language: string, color: string, size: number, lastTool: string, lastSeen: number, joinedAt: number, position: {x: number, y: number}, canEdit: boolean, canClear: boolean, canBan: boolean, group: Group, canGrantTemporaryModerator: boolean}} BoardUser */
+/** @typedef {{socketId: string, userId: string, userSecret: string, readonly nicknameEditable: boolean, readonly name: string, readonly generatedName: string, networkWord: string, nickname: string | null, ip: string, userAgent: string, language: string, color: string, size: number, lastTool: string, lastSeen: number, joinedAt: number, position: {x: number, y: number}, canEdit: boolean, canClear: boolean, canBan: boolean, group: Group, canGrantTemporaryModerator: boolean}} BoardUser */
 /** @typedef {(socket: AppSocket, boardName: string, config: ServerConfig) => string} ResolveClientIp */
 /** @typedef {Pick<AppBoardState, "canEdit" | "canClear" | "canBan" | "group" | "canGrantTemporaryModerator">} UserCapabilities */
 
@@ -112,6 +109,11 @@ export function hasModerationCoverage(boardName) {
   return false;
 }
 
+/** @param {string} userSecret */
+function buildUserId(userSecret) {
+  return buildPronounceableName(userSecret || "anonymous", 2, 3);
+}
+
 /**
  * @param {string} ip
  * @param {string} userSecret
@@ -158,9 +160,12 @@ function buildBoardUserRecord(
     userId,
     userSecret,
     generatedName: `${networkWord} ${userId}`,
+    get nicknameEditable() {
+      return !!this.userSecret && this.group >= UserGroup.SPROUT;
+    },
     get name() {
       return this.nickname
-        ? `${networkWord} ${this.nickname}`
+        ? `${networkWord} @${this.nickname}`
         : this.generatedName;
     },
     networkWord,
@@ -228,7 +233,7 @@ function serializeBoardUser(user, self = false) {
     name: user.name,
     networkWord: user.networkWord,
     ...(self
-      ? { nickname: user.nickname, nicknameEditable: user.userSecret !== "" }
+      ? { nickname: user.nickname, nicknameEditable: user.nicknameEditable }
       : {}),
     color: user.color,
     size: user.size,

@@ -7,7 +7,6 @@ import {
   reputationGroup,
 } from "../../client-data/js/moderation_groups.js";
 import { MAX_NICKNAME_LENGTH } from "../../client-data/js/nickname.js";
-import { isGeneratedUserId } from "../shared/pronounceable_name.mjs";
 import { USER_SECRET_MAX_AGE_SECONDS } from "../auth/user_secret_cookie.mjs";
 
 /** @import { ActiveBan } from "../../types/app-runtime.d.ts" */
@@ -263,7 +262,6 @@ export function createModerationStore(db) {
           now - Number(previous.changed_at) < NICKNAME_CHANGE_INTERVAL_MS
         )
           return "rate_limited";
-        if (nickname && isGeneratedUserId(nickname)) return "taken";
         // Keep a cleared row so resetting cannot bypass the change limit.
         const { changes } = writeNickname.run({ key, nickname, now });
         return changes ? "changed" : "taken";
