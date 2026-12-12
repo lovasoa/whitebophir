@@ -66,8 +66,9 @@ test("a nickname is edited inline and updates a stationary remote cursor", async
     await expect(peer).toHaveCount(1);
     await expect(edit).toHaveCSS("text-decoration-line", "none");
     await expect(peer.locator(".nickname-trigger")).toHaveCount(0);
+    const position = await edit.boundingBox();
     await edit.hover();
-    await expect(edit).toHaveCSS("border-color", "rgb(217, 221, 227)");
+    await expect(edit).toHaveCSS("outline-color", "rgb(217, 221, 227)");
     const oldName =
       (await self.locator(".connected-user-name-text").textContent())?.trim() ??
       "";
@@ -82,6 +83,11 @@ test("a nickname is edited inline and updates a stationary remote cursor", async
     await expect(self.locator(".nickname-feedback")).toContainText(
       "Use up to 12 lowercase letters",
     );
+    // The edit field must replace the second word without moving it.
+    expect(await input.boundingBox()).toMatchObject({
+      x: position?.x,
+      y: position?.y,
+    });
     await input.press("Escape");
     await expect(edit).toBeFocused();
     await expect(peer.locator(".connected-user-name-text")).toHaveText(oldName);

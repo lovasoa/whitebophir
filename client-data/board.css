@@ -968,8 +968,8 @@ select {
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr) 49px;
   align-items: center;
-  gap: 7px;
-  min-height: 34px;
+  column-gap: 7px;
+  grid-template-rows: minmax(34px, auto);
   padding: 5px 7px;
   border-top: 1px solid #edf0f3;
   cursor: default;
@@ -981,9 +981,6 @@ select {
 }
 
 .connected-user-name {
-  display: flex;
-  align-items: baseline;
-  min-width: 0;
   color: #111827;
   font-size: 12px;
   font-weight: 400;
@@ -991,14 +988,15 @@ select {
 }
 
 .connected-user-name-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  white-space: pre;
 }
 
-.connected-user-row-renamable .connected-user-main {
-  display: block;
+.connected-user-label,
+.nickname-trigger {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .connected-user-row-renamable {
@@ -1009,68 +1007,44 @@ select {
   display: none;
 }
 
-.connected-user-row-renamable .connected-user-name-text {
-  display: flex;
-  align-items: baseline;
-  width: 100%;
-}
-
-.connected-user-row-renamable .connected-user-reputation:not(:empty) {
-  margin-inline-end: 4px;
-}
-
-.connected-user-row-renamable .connected-user-label {
-  flex: 1;
-  min-width: 0;
-}
-
+.connected-user-row-renamable .connected-user-label,
 .nickname-editor {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
-  margin: 0;
+  display: contents;
 }
 
-.nickname-trigger,
-.nickname-save {
+.nickname-editor :is(button, input) {
   border: 0;
+  border-radius: 2px;
   padding: 0;
   background: none;
   color: inherit;
   font: inherit;
+  white-space: inherit;
+  outline-offset: 1px;
+}
+
+.nickname-editor button {
   cursor: pointer;
 }
 
-.nickname-trigger {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  border: 1px solid transparent;
-  border-radius: 2px;
-  padding: 0 2px;
-  unicode-bidi: isolate;
-}
-
-.nickname-trigger:hover {
-  border-color: var(--board-control-border);
+.nickname-trigger:hover,
+.nickname-editor input {
+  outline: 1px solid var(--board-control-border);
 }
 
 .nickname-editor :focus-visible {
   outline: 1px solid currentColor;
-  outline-offset: -1px;
-  border-radius: 2px;
 }
 
 .nickname-editor input {
+  height: 1lh;
   flex: 1;
-  width: 0;
   min-width: 0;
-  padding: 0 2px;
-  border: 1px solid var(--board-control-border);
-  border-radius: 2px;
-  color: inherit;
   background: #fff;
-  font: inherit;
+}
+
+.nickname-save {
+  margin-inline-start: 6px;
 }
 
 .nickname-save:disabled {
@@ -1078,7 +1052,13 @@ select {
   cursor: default;
 }
 
+.nickname-feedback:empty {
+  display: none;
+}
+
 .nickname-feedback {
+  grid-column: 2;
+  margin-top: 3px;
   color: #98442f;
   font-size: 11px;
 }
@@ -1099,16 +1079,8 @@ select {
   font-style: italic;
 }
 
-.connected-user-main {
-  display: flex;
-  align-items: flex-start;
-  min-width: 0;
-}
-
 .connected-user-main-link {
   display: block;
-  flex: 1 1 auto;
-  min-width: 0;
   color: inherit;
   text-decoration: none;
   outline: none;
@@ -1121,6 +1093,7 @@ select {
 }
 
 .connected-user-meta {
+  display: block;
   margin-top: 1px;
   color: #6b7280;
   font-size: 10px;

@@ -30,8 +30,8 @@ const connectedUserRowTemplate = createUiTemplate(`
         <div class="connected-user-name"><bdi class="connected-user-name-text" dir="auto"><span class="connected-user-friend-marker"></span><span class="connected-user-reputation"></span><span class="connected-user-label"></span></bdi></div>
         <span class="connected-user-meta"><span class="connected-user-time"></span></span>
       </a>
-      <div class="nickname-feedback" aria-live="polite"></div>
     </div>
+    <div class="nickname-feedback" aria-live="polite"></div>
     <span class="connected-user-actions">
       <button type="button" class="connected-user-action connected-user-friend">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
