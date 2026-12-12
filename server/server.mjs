@@ -1,3 +1,4 @@
+import { writeSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -113,6 +114,10 @@ if (entryArg && path.resolve(entryArg) === fileURLToPath(import.meta.url)) {
     logger.error("server.start_failed", {
       error,
     });
+    writeSync(
+      process.stderr.fd,
+      `WBO failed to start: ${error?.stack ?? error}\n`,
+    );
     process.exit(1);
   });
 }

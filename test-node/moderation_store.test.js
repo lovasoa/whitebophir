@@ -1,3 +1,4 @@
+const { spawnSync } = require("node:child_process");
 const assert = require("node:assert/strict");
 const { createHash } = require("node:crypto");
 const { stat, writeFile } = require("node:fs/promises");
@@ -384,7 +385,21 @@ test("an unreadable database or failed schema update stops initialization", asyn
       openModerationStore(historyDir).close();
       const file = path.join(historyDir, "state", "wbo.sqlite");
       await writeFile(file, "unreadable SQLite data");
-      assert.throws(() => openModerationStore(historyDir), /not a database/);
+      const startup = spawnSync(
+        process.execPath,
+        [require.resolve("../server/server.mjs")],
+        {
+          env: {
+            ...process.env,
+            WBO_HISTORY_DIR: historyDir,
+            WBO_SILENT: "true",
+          },
+          encoding: "utf8",
+          timeout: 10000,
+        },
+      );
+      assert.equal(startup.status, 1);
+      assert.match(startup.stderr, /not a database/);
 
       const conflictFile = path.join(historyDir, "conflict.sqlite");
       const conflict = new DatabaseSync(conflictFile);
