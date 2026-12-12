@@ -542,7 +542,8 @@ class BoardTemplate extends Template {
    * @returns {string}
    */
   cacheControl() {
-    return cacheControl(this.serverConfig.IS_DEVELOPMENT, "no-cache");
+    // Board responses renew a personal identity cookie, even on a 304.
+    return cacheControl(this.serverConfig.IS_DEVELOPMENT, "private, no-cache");
   }
 }
 

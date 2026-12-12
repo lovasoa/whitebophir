@@ -621,7 +621,7 @@ test("board pages set an httpOnly user secret cookie when missing", async () => 
   ]);
 });
 
-test("board pages preserve a valid incoming user secret cookie and do not rotate it", async () => {
+test("board pages renew the lifetime of the existing user secret", async () => {
   const dirs = await createServerDirs();
 
   await withEnv({
@@ -640,7 +640,10 @@ test("board pages preserve a valid incoming user secret cookie and do not rotate
       });
 
       assert.equal(response.statusCode, 200);
-      assert.equal(response.headers["set-cookie"], undefined);
+      assert.match(
+        getSingleSetCookie(response.headers),
+        /^wbo-user-secret-v1=abababababababababababababababab; Max-Age=31536000;/,
+      );
     } finally {
       await closeServer(app);
     }
@@ -1079,14 +1082,17 @@ test("board pages validate both their shell and drawing sequence", async () => {
 
     assert.equal(firstResponse.statusCode, 200);
     assert.ok(firstResponse.headers.etag);
-    assert.equal(firstResponse.headers["cache-control"], "no-cache");
+    assert.equal(firstResponse.headers["cache-control"], "private, no-cache");
     assert.match(firstResponse.headers.etag, /^W\/"wbo-seq-3-[a-f0-9]{16}"$/);
 
+    const setCookie = getSingleSetCookie(firstResponse.headers);
     const cachedResponse = await request(app, "/boards/etag-board", {
+      cookie: setCookie.slice(0, setCookie.indexOf(";")),
       "If-None-Match": firstResponse.headers.etag,
     });
 
     assert.equal(cachedResponse.statusCode, 304);
+    assert.equal(getSingleSetCookie(cachedResponse.headers), setCookie);
     assert.equal(cachedResponse.headers.etag, firstResponse.headers.etag);
     assertVaryTokens(cachedResponse.headers, [
       "Accept-Encoding",
