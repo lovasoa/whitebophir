@@ -1009,20 +1009,26 @@ select {
   display: none;
 }
 
-.connected-user-row-renamable .connected-user-name-text,
-.connected-user-row-renamable .connected-user-label {
+.connected-user-row-renamable .connected-user-name-text {
+  display: flex;
+  align-items: baseline;
   width: 100%;
 }
 
+.connected-user-row-renamable .connected-user-reputation:not(:empty) {
+  margin-inline-end: 4px;
+}
+
+.connected-user-row-renamable .connected-user-label {
+  flex: 1;
+  min-width: 0;
+}
+
 .nickname-editor {
-  display: inline-flex;
+  display: flex;
   align-items: baseline;
   gap: 4px;
   margin: 0;
-}
-
-.nickname-editor:has(input) {
-  display: flex;
 }
 
 .nickname-trigger,
@@ -1036,6 +1042,9 @@ select {
 }
 
 .nickname-trigger {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   border: 1px solid transparent;
   border-radius: 2px;
   padding: 0 2px;
