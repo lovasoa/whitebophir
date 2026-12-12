@@ -1,4 +1,4 @@
-export const MAX_NICKNAME_LENGTH = 24;
+export const MAX_NICKNAME_LENGTH = 12;
 
 const scripts = [
   /^\p{Script=Latin}+$/u,

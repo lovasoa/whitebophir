@@ -3,7 +3,7 @@ const test = require("node:test");
 const { normalizeNickname } = require("../client-data/js/nickname.js");
 
 test("nicknames are one script of visible lowercase or uncased letters", () => {
-  for (const name of ["éloïse", "ελενη", "さくら", "שרה"]) {
+  for (const name of ["a".repeat(12), "éloïse", "ελενη", "さくら", "שרה"]) {
     assert.equal(normalizeNickname(name), name);
   }
   assert.equal(normalizeNickname("e\u0301loïse"), "éloïse");
@@ -15,7 +15,7 @@ test("nicknames are one script of visible lowercase or uncased letters", () => {
     "f ern",
     "fern-",
     "fern\n",
-    "a".repeat(25),
+    "a".repeat(13),
     "fеrn",
     "a\u200Db",
     "a\u202Eb",

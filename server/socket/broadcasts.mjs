@@ -165,7 +165,7 @@ function recordSuccessfulBoardWrite(socket, boardName, data, now, userName) {
   const user = updateBoardUserFromMessage(socket, boardName, data, now);
   tracing.setActiveSpanAttributes({
     "wbo.board.result": "success",
-    "user.name": user ? user.name : userName,
+    "user.name": user ? user.generatedName : userName,
   });
   metrics.recordBoardMessage({
     board: boardName,
@@ -198,7 +198,8 @@ async function handleBroadcastWriteMessage(
   const user = getBoardUser(boardName, socket.id);
   const clientIp =
     user?.ip ?? runtime.resolveClientIp(socket, boardName, config);
-  const userName = user?.name ?? runtime.getSocketUserName(socket, clientIp);
+  const userName =
+    user?.generatedName ?? runtime.getSocketUserName(socket, clientIp);
   tracing.setActiveSpanAttributes(
     boardMutationTraceAttributes(boardName, userName, data),
   );

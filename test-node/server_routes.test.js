@@ -654,48 +654,6 @@ test("board pages preserve a valid incoming user secret cookie and do not rotate
   ]);
 });
 
-test("board activity renews the same identity privately, including under a base path", async () => {
-  const dirs = await createServerDirs();
-  const app = await createTestServer(
-    createServerConfig(dirs, { BASE_PATH: "/wbo" }),
-  );
-  // The reverse proxy strips the configured public prefix before forwarding.
-  const url = `http://127.0.0.1:${getTcpAddress(app).port}/boards/demo/identity`;
-  const cookie = "wbo-user-secret-v1=abababababababababababababababab";
-  try {
-    const form = await fetch(url, { method: "POST", headers: { cookie } });
-    assert.equal(form.status, 403);
-    assert.equal(form.headers.get("set-cookie"), null);
-
-    const renewed = await fetch(url, {
-      method: "POST",
-      headers: { cookie, "X-WBO-Identity": "renew" },
-    });
-    assert.equal(renewed.status, 204);
-    assert.equal(renewed.headers.get("cache-control"), "no-store");
-    assert.equal(
-      renewed.headers.get("set-cookie"),
-      `${cookie}; Max-Age=31536000; Path=/wbo/; HttpOnly; SameSite=Lax`,
-    );
-
-    const fresh = await fetch(url, {
-      method: "POST",
-      headers: { "X-WBO-Identity": "renew" },
-    });
-    assert.equal(fresh.status, 201);
-    assert.match(
-      fresh.headers.get("set-cookie") ?? "",
-      /^wbo-user-secret-v1=[0-9a-f]{32};/,
-    );
-    assert.notEqual(
-      fresh.headers.get("set-cookie"),
-      renewed.headers.get("set-cookie"),
-    );
-  } finally {
-    await closeServer(app);
-  }
-});
-
 test("board pages trust forwarded https for cookies only behind a configured proxy", async () => {
   const dirs = await createServerDirs();
   for (const ipSource of [

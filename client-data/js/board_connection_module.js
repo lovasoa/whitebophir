@@ -182,7 +182,6 @@ export class ConnectionModule {
     this.reloadRequired = false;
     this.state = /** @type {BoardConnectionState} */ ("idle");
     this.hasConnectedOnce = false;
-    this.nextIdentityRenewalAt = 0;
     this.socketIOExtraHeaders = /** @type {SocketHeaders | null} */ (null);
     this.pendingModerationDisconnect =
       /** @type {PendingModerationDisconnect | null} */ (null);
@@ -193,34 +192,6 @@ export class ConnectionModule {
     if (this.accessRefreshTimerId === null) return;
     window.clearTimeout(this.accessRefreshTimerId);
     this.accessRefreshTimerId = null;
-  }
-
-  async renewIdentity() {
-    const now = Date.now();
-    if (
-      document.hidden ||
-      !this.socket?.connected ||
-      now < this.nextIdentityRenewalAt
-    )
-      return;
-    this.nextIdentityRenewalAt = now + 60_000;
-    const socket = this.socket;
-    const url = new URL(window.location.href);
-    url.pathname += "/identity";
-    url.hash = "";
-    try {
-      const response = await fetch(url, {
-        method: "POST",
-        headers: { "X-WBO-Identity": "renew" },
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!response.ok) return;
-      this.nextIdentityRenewalAt = now + 24 * 60 * 60 * 1000;
-      if (response.status === 201 && socket === this.socket)
-        this.scheduleSocketReconnect(0);
-    } catch {
-      // Retry on a later interaction. Renewal must not block drawing.
-    }
   }
 
   /**
@@ -392,7 +363,6 @@ export class ConnectionModule {
           hadConnectedBefore ? "socket.reconnected" : "socket.connected",
         );
         Tools.connection.hasConnectedOnce = true;
-        if (!hadConnectedBefore) void this.renewIdentity();
         if (document.hidden) socket.emit(SocketEvents.TAB_HIDDEN, true);
         Tools.status.syncWriteStatusIndicator();
       });

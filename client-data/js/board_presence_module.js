@@ -69,7 +69,7 @@ const activeBanRowTemplate = createUiTemplate(`
  * toolIcon: SVGSVGElement, toolBadge: HTMLSpanElement,
  * name: HTMLElement, friend: HTMLButtonElement, friendMarker: HTMLElement, reputation: HTMLElement,
  * nameLine: HTMLElement, nicknameFeedback: HTMLElement,
- * nicknameEditor?: ReturnType<typeof createNicknameEditor>, nicknamePrefix?: Text,
+ * nicknameEditor?: ReturnType<typeof createNicknameEditor>,
  * meta: HTMLElement, joinedTime: HTMLElement, report: HTMLButtonElement,
  * }} ConnectedUserRow */
 /** @typedef {"minute" | "hour" | "day"} ConnectedUserDurationUnit */
@@ -898,23 +898,15 @@ function updateConnectedUserRow(Tools, view, user) {
   if (canRename) {
     if (!view.nicknameEditor) {
       view.nicknameFeedback.id = "connected-user-nickname-feedback";
-      view.nicknameEditor = createNicknameEditor(
-        () => Tools,
-        view.nicknameFeedback,
-      );
-      view.nicknamePrefix = document.createTextNode("");
-      name.replaceChildren(view.nicknamePrefix, view.nicknameEditor.element);
+      view.nicknameEditor = createNicknameEditor(Tools, view.nicknameFeedback);
+      name.replaceChildren(view.nicknameEditor.element);
       link.before(view.nameLine);
       row.classList.add("connected-user-row-renamable");
     }
-    const prefix = `${user.networkWord} `;
-    if (view.nicknamePrefix && view.nicknamePrefix.data !== prefix)
-      view.nicknamePrefix.data = prefix;
     view.nicknameEditor.update(user);
   } else {
     if (view.nicknameEditor) {
       view.nicknameEditor = undefined;
-      view.nicknamePrefix = undefined;
       view.nicknameFeedback.removeAttribute("id");
       view.nicknameFeedback.textContent = "";
       link.prepend(view.nameLine);

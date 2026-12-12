@@ -6,6 +6,8 @@ import {
   MAX_REPUTATION_DAYS,
   reputationGroup,
 } from "../../client-data/js/moderation_groups.js";
+import { MAX_NICKNAME_LENGTH } from "../../client-data/js/nickname.js";
+import { isGeneratedUserId } from "../shared/pronounceable_name.mjs";
 import { USER_SECRET_MAX_AGE_SECONDS } from "../auth/user_secret_cookie.mjs";
 
 /** @import { ActiveBan } from "../../types/app-runtime.d.ts" */
@@ -16,7 +18,7 @@ import { USER_SECRET_MAX_AGE_SECONDS } from "../auth/user_secret_cookie.mjs";
 
 const SCHEMA_VERSION = 4;
 const DAY_MS = 86_400_000;
-const NICKNAME_CHANGE_INTERVAL_MS = 10_000;
+const NICKNAME_CHANGE_INTERVAL_MS = DAY_MS / 2;
 const IDENTITY_IDLE_MS = USER_SECRET_MAX_AGE_SECONDS * 1000;
 
 /** @param {DatabaseSync} db */
@@ -32,7 +34,7 @@ function migrate(db) {
     CREATE TABLE nicknames (
       user_id_fingerprint BLOB NOT NULL PRIMARY KEY
         CHECK (length(user_id_fingerprint) = 32),
-      nickname TEXT CHECK (length(nickname) BETWEEN 1 AND 24),
+      nickname TEXT CHECK (length(nickname) BETWEEN 1 AND ${MAX_NICKNAME_LENGTH}),
       changed_at INTEGER NOT NULL,
       last_seen_at INTEGER NOT NULL
     ) STRICT;
@@ -128,6 +130,9 @@ export function createModerationStore(db) {
       throw new Error("Moderation database failed SQLite quick_check");
     }
     migrate(db);
+    db.exec(
+      "CREATE UNIQUE INDEX IF NOT EXISTS nicknames_by_name ON nicknames (nickname)",
+    );
 
     // IP bans govern access. Bans issued to the identity reset its reputation.
     const readAccess = db.prepare(`
@@ -220,7 +225,8 @@ export function createModerationStore(db) {
     `);
     const writeNickname = db.prepare(`
       INSERT INTO nicknames (user_id_fingerprint, nickname, changed_at, last_seen_at)
-      VALUES (?, ?, ?, ?)
+      SELECT $key, $nickname, $now, $now
+      WHERE NOT EXISTS (SELECT 1 FROM nicknames WHERE nickname = $nickname)
       ON CONFLICT (user_id_fingerprint) DO UPDATE SET
         nickname = excluded.nickname,
         changed_at = excluded.changed_at,
@@ -228,7 +234,7 @@ export function createModerationStore(db) {
     `);
     const touchNickname = db.prepare(`
       UPDATE nicknames SET last_seen_at = ?
-      WHERE user_id_fingerprint = ? AND last_seen_at > ?
+      WHERE user_id_fingerprint = ? AND last_seen_at > ? RETURNING nickname
     `);
     const pruneNicknames = db.prepare(
       "DELETE FROM nicknames WHERE last_seen_at <= ?",
@@ -239,7 +245,8 @@ export function createModerationStore(db) {
       getNickname(userSecret, now) {
         return userSecret
           ? /** @type {string | null} */ (
-              readNickname.get(
+              touchNickname.get(
+                now,
                 fingerprintUserId(userSecret),
                 now - IDENTITY_IDLE_MS,
               )?.nickname ?? null
@@ -256,17 +263,10 @@ export function createModerationStore(db) {
           now - Number(previous.changed_at) < NICKNAME_CHANGE_INTERVAL_MS
         )
           return "rate_limited";
+        if (nickname && isGeneratedUserId(nickname)) return "taken";
         // Keep a cleared row so resetting cannot bypass the change limit.
-        writeNickname.run(key, nickname, now, now);
-        return "changed";
-      },
-      /** @param {string} userSecret @param {number} now */
-      touchNickname(userSecret, now) {
-        touchNickname.run(
-          now,
-          fingerprintUserId(userSecret),
-          now - IDENTITY_IDLE_MS,
-        );
+        const { changes } = writeNickname.run({ key, nickname, now });
+        return changes ? "changed" : "taken";
       },
       /**
        * @param {string} boardName @param {string} userSecret @param {string} ip

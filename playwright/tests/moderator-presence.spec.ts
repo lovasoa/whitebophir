@@ -270,20 +270,7 @@ test("old timer presence opens editing and departure cancels an interrupted move
       },
     ]);
     const oldTimerBoard = createBoardPage(await oldTimer.newPage(), server);
-    const identityRenewal = oldTimerBoard.page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === "/boards/moderated/identity",
-    );
     await oldTimerBoard.gotoBoard("moderated");
-    expect((await identityRenewal).status()).toBe(204);
-    const renewedCookie = (await oldTimer.cookies()).find(
-      ({ name }) => name === "wbo-user-secret-v1",
-    );
-    expect(renewedCookie).toMatchObject({
-      value: oldTimerSecret,
-      httpOnly: true,
-    });
-    expect(renewedCookie?.expires).toBeGreaterThan(now / 1000 + 364 * 86_400);
     await boardPage.waitForBoardWritable();
     await oldTimerBoard.connectedUsersToggle.click();
     const self = oldTimerBoard.connectedUsersPanel.locator(
@@ -292,9 +279,9 @@ test("old timer presence opens editing and departure cancels an interrupted move
     await expect(self.locator(".connected-user-reputation")).toHaveText("🌷");
     await self.locator(".nickname-trigger").click();
     const nickname = self.locator("input");
-    await nickname.fill("fern");
+    await nickname.fill("willow");
     await nickname.press("Enter");
-    await expect(self.locator(".nickname-trigger")).toHaveText("fern");
+    await expect(self.locator(".nickname-trigger")).toHaveText("willow");
     await expect(self.locator(".connected-user-reputation")).toHaveText("🌷");
     await oldTimerBoard.connectedUsersToggle.click();
     const coveredShell = await page.request.get(

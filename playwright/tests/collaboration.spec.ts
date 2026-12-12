@@ -83,7 +83,7 @@ test("a nickname is edited inline and updates a stationary remote cursor", async
     await expect(edit).toHaveCSS("text-decoration-line", "none");
     await expect(peer.locator(".nickname-trigger")).toHaveCount(0);
     await edit.hover();
-    await expect(edit).toHaveCSS("text-decoration-line", "underline");
+    await expect(edit).toHaveCSS("border-color", "rgb(217, 221, 227)");
     const oldName =
       (await self.locator(".connected-user-label").textContent())?.trim() ?? "";
     const networkWord = oldName.split(" ")[0];
@@ -95,7 +95,7 @@ test("a nickname is edited inline and updates a stationary remote cursor", async
     await input.fill("Fern!");
     await expect(input).toHaveAttribute("aria-invalid", "true");
     await expect(self.locator(".nickname-feedback")).toContainText(
-      "Use up to 24 lowercase letters",
+      "Use up to 12 lowercase letters",
     );
     await input.press("Escape");
     await expect(edit).toBeFocused();
@@ -114,11 +114,21 @@ test("a nickname is edited inline and updates a stationary remote cursor", async
     );
     await expect(self).toHaveAttribute("data-user-id", userId ?? "");
 
+    const other = viewer.connectedUsersPanel.locator(
+      ".connected-user-row-self",
+    );
+    await other.locator(".nickname-trigger").click();
+    await other.locator("input").fill("fern");
+    await other.locator(".nickname-save").click();
+    await expect(other.locator(".nickname-feedback")).toHaveText(
+      "This name is unavailable.",
+    );
+
     await edit.press("Enter");
     await input.fill("");
     await input.press("Enter");
     await expect(self.locator(".nickname-feedback")).toContainText(
-      "Wait a few seconds",
+      "once every 12 hours",
     );
     await expect(input).toBeVisible();
     await expect(peer.locator(".connected-user-name-text")).toHaveText(

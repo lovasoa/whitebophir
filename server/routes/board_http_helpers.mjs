@@ -195,32 +195,9 @@ function ensureBoardUserSecretCookie(request, response, parsedUrl, config) {
     request.headers.cookie,
   );
   if (existingUserSecret !== "") return;
-  setBoardUserSecretCookie(
-    request,
-    response,
-    parsedUrl,
-    config,
-    generateUserSecret(),
-  );
-}
-
-/**
- * @param {HttpRequest} request
- * @param {HttpResponse} response
- * @param {URL} parsedUrl
- * @param {ServerConfig} config
- * @param {string} userSecret
- */
-function setBoardUserSecretCookie(
-  request,
-  response,
-  parsedUrl,
-  config,
-  userSecret,
-) {
   appendSetCookieHeader(
     response,
-    serializeUserSecretCookie(userSecret, {
+    serializeUserSecretCookie(generateUserSecret(), {
       path: getUserSecretCookiePath(parsedUrl.pathname),
       secure: requestScheme(request, config) === "https",
     }),
@@ -263,7 +240,6 @@ export {
   boardPermissionsForRequest,
   boardPageETag,
   ensureBoardUserSecretCookie,
-  setBoardUserSecretCookie,
   matchesIfNoneMatch,
   openBoardBaselineStream,
   pinServedBoardBaseline,

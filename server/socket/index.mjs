@@ -649,7 +649,7 @@ async function bootstrapSocketBoard(socket, replay, config, moderation) {
         emitBoardUsersToSocket(socket, boardName);
         emitUserJoinedToBoard(socket, boardName, user);
         tracing.setActiveSpanAttributes({
-          "user.name": user.name,
+          "user.name": user.generatedName,
           "wbo.board.users": board.users.size,
           "wbo.board.result": "success",
           "wbo.socket.replay.count": replayCount,
@@ -657,7 +657,7 @@ async function bootstrapSocketBoard(socket, replay, config, moderation) {
         logger.info("board.joined", {
           board: boardName,
           socket: socket.id,
-          "user.name": user.name,
+          "user.name": user.generatedName,
           "client.address": user.ip,
           users: board.users.size,
           "wbo.socket.replay.count": replayCount,
@@ -787,7 +787,7 @@ async function handleSocketConnection(socket, config, moderation) {
         ack({ ok: false, reason: "unavailable" });
         return;
       }
-      if (result === "rate_limited") {
+      if (result === "rate_limited" || result === "taken") {
         ack({ ok: false, reason: result });
         return;
       }

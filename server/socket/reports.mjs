@@ -95,8 +95,8 @@ function buildUserReportLog(boardName, reporter, reported, banned) {
     reported_user_agent: reported.userAgent,
     reporter_language: reporter.language,
     reported_language: reported.language,
-    reporter_name: reporter.name,
-    reported_name: reported.name,
+    reporter_name: reporter.generatedName,
+    reported_name: reported.generatedName,
     banned,
   };
 }
@@ -153,7 +153,7 @@ export function reportPersonalInformation(context, text) {
   logger.warn("user.auto_reported", {
     board: context.boardName,
     reported_socket: user.socketId,
-    reported_name: user.name,
+    reported_name: user.generatedName,
     moderationRule: "personal_information",
   });
 }
@@ -238,8 +238,8 @@ function handleReportUserMessage(context) {
         board: boardName,
         reporter_socket: reporter.socketId,
         reported_socket: reported.socketId,
-        reporter_name: reporter.name,
-        reported_name: reported.name,
+        reporter_name: reporter.generatedName,
+        reported_name: reported.generatedName,
       });
     }
     return;
@@ -264,8 +264,8 @@ function handleReportUserMessage(context) {
       board: boardName,
       reporter_socket: reporter.socketId,
       reported_socket: reported.socketId,
-      reporter_name: reporter.name,
-      reported_name: reported.name,
+      reporter_name: reporter.generatedName,
+      reported_name: reported.generatedName,
     });
     return;
   }
@@ -295,8 +295,8 @@ function handleReportUserMessage(context) {
   if (action === "report") {
     tracing.setActiveSpanAttributes({
       "wbo.board.result": "reported",
-      "user.name": reporter.name,
-      "wbo.reported_user.name": reported.name,
+      "user.name": reporter.generatedName,
+      "wbo.reported_user.name": reported.generatedName,
     });
   }
   lastUserReportLog = buildUserReportLog(boardName, reporter, reported, banned);

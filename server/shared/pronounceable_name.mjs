@@ -76,6 +76,26 @@ const NAME_SYLLABLES = [
   "zi",
 ];
 
+const USER_ID_MIN_PARTS = 2;
+const USER_ID_MAX_PARTS = 3;
+const USER_ID_PATTERN = new RegExp(
+  `^(?:${NAME_SYLLABLES.join("|")}){${USER_ID_MIN_PARTS},${USER_ID_MAX_PARTS}}$`,
+);
+
+/** @param {string} userSecret */
+export function buildUserId(userSecret) {
+  return buildPronounceableName(
+    userSecret || "anonymous",
+    USER_ID_MIN_PARTS,
+    USER_ID_MAX_PARTS,
+  );
+}
+
+/** @param {string} word */
+export function isGeneratedUserId(word) {
+  return USER_ID_PATTERN.test(word);
+}
+
 const RANDOM_BOARD_WORD_MIN_PARTS = 2;
 const RANDOM_BOARD_WORD_MAX_PARTS = 3;
 const RANDOM_BOARD_WORD_COUNT = 4;

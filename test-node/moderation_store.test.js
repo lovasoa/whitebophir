@@ -141,25 +141,35 @@ test("nicknames use change time independently of activity and preserve existing 
       assert.equal(store.setNickname(secret, "fern", now), "changed");
       assert.equal(store.setNickname(secret, null, now + 1), "rate_limited");
       assert.equal(store.setNickname(secret, "fern", now + 1), "unchanged");
-      store.touchNickname(secret, now + 9_999);
-      assert.equal(store.setNickname(secret, null, now + 10_000), "changed");
+      const halfDay = 12 * 60 * 60 * 1000;
+      assert.equal(store.setNickname("other", "fern", now), "taken");
+      assert.equal(store.setNickname("other", "alba", now), "taken");
+      assert.equal(store.getNickname(secret, now + halfDay - 1), "fern");
       assert.equal(
-        store.setNickname(secret, "fern", now + 10_001),
+        store.setNickname(secret, null, now + halfDay - 1),
         "rate_limited",
       );
-      assert.equal(store.setNickname(secret, "fern", now + 20_000), "changed");
+      assert.equal(store.setNickname(secret, null, now + halfDay), "changed");
+      assert.equal(
+        store.setNickname(secret, "fern", now + halfDay + 1),
+        "rate_limited",
+      );
+      assert.equal(
+        store.setNickname(secret, "fern", now + 2 * halfDay),
+        "changed",
+      );
       const active = now + year - 1;
-      store.touchNickname(secret, active);
+      assert.equal(store.getNickname(secret, active), "fern");
       const row = db.prepare("SELECT * FROM nicknames").get();
       assert.deepEqual(
         row?.user_id_fingerprint,
         new Uint8Array(fingerprint(secret)),
       );
       assert.ok(row);
-      assert.equal(row.changed_at, now + 20_000);
+      assert.equal(row.changed_at, now + 2 * halfDay);
       assert.equal(row.last_seen_at, active);
       assert.equal(store.getNickname(secret, active + year - 1), "fern");
-      store.pruneExpiredState(active + year);
+      store.pruneExpiredState(active + 2 * year - 1);
       assert.equal(
         db.prepare("SELECT count(*) AS count FROM nicknames").get()?.count,
         0,

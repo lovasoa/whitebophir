@@ -12,7 +12,10 @@ import {
 } from "../../client-data/js/moderation_groups.js";
 import { SocketEvents } from "../../client-data/js/socket_events.js";
 import { TOOL_CODE_BY_ID } from "../../client-data/tools/manifest.js";
-import { buildPronounceableName } from "../shared/pronounceable_name.mjs";
+import {
+  buildPronounceableName,
+  buildUserId,
+} from "../shared/pronounceable_name.mjs";
 import {
   getSocketHeaderValue,
   getSocketQueryValue,
@@ -23,7 +26,7 @@ import {
 /** @import { AppBoardState } from "../../types/app-runtime.d.ts" */
 /** @import { Group } from "../../client-data/js/moderation_groups.js" */
 /** @import { ModerationPresence } from "../auth/board_capabilities.mjs" */
-/** @typedef {{socketId: string, userId: string, userSecret: string, name: string, networkWord: string, nickname: string | null, ip: string, userAgent: string, language: string, color: string, size: number, lastTool: string, lastSeen: number, joinedAt: number, position: {x: number, y: number}, canEdit: boolean, canClear: boolean, canBan: boolean, group: Group, canGrantTemporaryModerator: boolean}} BoardUser */
+/** @typedef {{socketId: string, userId: string, userSecret: string, readonly name: string, readonly generatedName: string, networkWord: string, nickname: string | null, ip: string, userAgent: string, language: string, color: string, size: number, lastTool: string, lastSeen: number, joinedAt: number, position: {x: number, y: number}, canEdit: boolean, canClear: boolean, canBan: boolean, group: Group, canGrantTemporaryModerator: boolean}} BoardUser */
 /** @typedef {(socket: AppSocket, boardName: string, config: ServerConfig) => string} ResolveClientIp */
 /** @typedef {Pick<AppBoardState, "canEdit" | "canClear" | "canBan" | "group" | "canGrantTemporaryModerator">} UserCapabilities */
 
@@ -110,14 +113,6 @@ export function hasModerationCoverage(boardName) {
 }
 
 /**
- * @param {string} userSecret
- * @returns {string}
- */
-function buildUserId(userSecret) {
-  return buildPronounceableName(userSecret || "anonymous", 2, 3);
-}
-
-/**
  * @param {string} ip
  * @param {string} userSecret
  * @returns {string}
@@ -162,7 +157,12 @@ function buildBoardUserRecord(
     socketId: socket.id,
     userId,
     userSecret,
-    name: `${networkWord} ${userId}`,
+    generatedName: `${networkWord} ${userId}`,
+    get name() {
+      return this.nickname
+        ? `${networkWord} ${this.nickname}`
+        : this.generatedName;
+    },
     networkWord,
     nickname: null,
     ip,
@@ -222,13 +222,11 @@ function clearBoardUsers(boardName) {
  * @returns {ConnectedUserPayload}
  */
 function serializeBoardUser(user, self = false) {
-  const personalName = user.nickname ?? user.userId;
   return {
     socketId: user.socketId,
     userId: user.userId,
-    name: `${user.networkWord} ${personalName}`,
+    name: user.name,
     networkWord: user.networkWord,
-    personalName,
     ...(self
       ? { nickname: user.nickname, nicknameEditable: user.userSecret !== "" }
       : {}),
@@ -359,7 +357,7 @@ function boardUserDebugFields(boardName, socketId) {
   const user = getBoardUser(boardName, socketId);
   if (!user) return {};
   return {
-    "user.name": user.name,
+    "user.name": user.generatedName,
     "client.address": user.ip,
   };
 }

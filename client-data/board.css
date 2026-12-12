@@ -1009,17 +1009,20 @@ select {
   display: none;
 }
 
-.connected-user-name-text:has(.nickname-field),
-.connected-user-label:has(.nickname-field) {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
+.connected-user-row-renamable .connected-user-name-text,
+.connected-user-row-renamable .connected-user-label {
   width: 100%;
 }
 
-.nickname-editor:has(.nickname-field) {
-  flex: 1;
-  min-width: 0;
+.nickname-editor {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  margin: 0;
+}
+
+.nickname-editor:has(input) {
+  display: flex;
 }
 
 .nickname-trigger,
@@ -1033,22 +1036,23 @@ select {
 }
 
 .nickname-trigger {
+  border: 1px solid transparent;
+  border-radius: 2px;
+  padding: 0 2px;
   unicode-bidi: isolate;
 }
 
-.nickname-trigger:hover,
-.nickname-trigger:focus-visible {
-  text-decoration: underline;
-  text-underline-offset: 2px;
+.nickname-trigger:hover {
+  border-color: var(--board-control-border);
 }
 
-.nickname-field {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
+.nickname-editor :focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: -1px;
+  border-radius: 2px;
 }
 
-.nickname-field input {
+.nickname-editor input {
   flex: 1;
   width: 0;
   min-width: 0;
