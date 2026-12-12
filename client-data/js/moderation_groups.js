@@ -13,18 +13,20 @@ export const UserGroup = Object.freeze(
 /** @typedef {typeof UserGroup[keyof typeof UserGroup]} Group */
 
 const minute = 60_000;
-/** @type {Readonly<Record<Group, {emoji: string, labelKey: string, rulesKey?: string, activeDays: number, maxBanDurationMs: number, keepsBoardWritable?: boolean}>>} */
+/** @type {Readonly<Record<Group, {emoji: string, labelKey: string, rulesKey?: string, rateMultiplier: number, activeDays: number, maxBanDurationMs: number, keepsBoardWritable?: boolean}>>} */
 export const USER_GROUPS = Object.freeze({
   [UserGroup.PREVIOUSLY_BANNED]: {
     emoji: "🥀",
     labelKey: "reputation_previously_banned",
     rulesKey: "rules_reputation_previously_banned",
+    rateMultiplier: 1,
     activeDays: 0,
     maxBanDurationMs: 0,
   },
   [UserGroup.NEW]: {
     emoji: "",
     labelKey: "reputation_new",
+    rateMultiplier: 1,
     activeDays: 0,
     maxBanDurationMs: 0,
   },
@@ -32,6 +34,7 @@ export const USER_GROUPS = Object.freeze({
     emoji: "🌱",
     labelKey: "reputation_new",
     rulesKey: "rules_reputation_sprout",
+    rateMultiplier: 2,
     activeDays: 2,
     maxBanDurationMs: 0,
   },
@@ -39,6 +42,7 @@ export const USER_GROUPS = Object.freeze({
     emoji: "🌿",
     labelKey: "reputation_regular",
     rulesKey: "rules_reputation_regular",
+    rateMultiplier: 4,
     activeDays: 10,
     maxBanDurationMs: 30 * minute,
   },
@@ -46,6 +50,7 @@ export const USER_GROUPS = Object.freeze({
     emoji: "🌷",
     labelKey: "reputation_old_timer",
     rulesKey: "rules_reputation_old_timer",
+    rateMultiplier: 8,
     activeDays: 100,
     maxBanDurationMs: 24 * 60 * minute,
     keepsBoardWritable: true,
@@ -54,6 +59,7 @@ export const USER_GROUPS = Object.freeze({
     emoji: "🌸",
     labelKey: "reputation_moderator",
     rulesKey: "rules_reputation_moderator",
+    rateMultiplier: 16,
     activeDays: Infinity,
     maxBanDurationMs: Math.max(
       ...MODERATION_DURATION_OPTIONS.map((option) => option.durationMs),

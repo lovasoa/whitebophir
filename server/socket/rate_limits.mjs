@@ -1,5 +1,12 @@
 import { ServerResponse } from "node:http";
-import RateLimitCommon from "../../client-data/js/rate_limit_common.js";
+import {
+  USER_GROUPS,
+  UserGroup,
+} from "../../client-data/js/moderation_groups.js";
+import { TOOL_CODE_BY_ID } from "../../client-data/tools/manifest.js";
+import RateLimitCommon, {
+  CURSOR_LIMIT,
+} from "../../client-data/js/rate_limit_common.js";
 import { SocketEvents } from "../../client-data/js/socket_events.js";
 import observability from "../observability/index.mjs";
 import {
@@ -28,10 +35,12 @@ const { logger, metrics, tracing } = observability;
 
 /** @import { AppSocket, MessageData, NormalizedMessageData, RateLimitState as BaseRateLimitState, ServerConfig } from "../../types/server-runtime.d.ts" */
 /** @typedef {"general" | "constructive" | "destructive" | "text"} BroadcastRateLimitKind */
-/** @typedef {BroadcastRateLimitKind | "connection"} RateLimitKind */
+/** @typedef {BroadcastRateLimitKind | "cursor"} WriteRateLimitKind */
+/** @typedef {WriteRateLimitKind | "connection"} RateLimitKind */
 /** @typedef {"disconnect" | "exceeded" | "expired" | "pruned"} RateLimitWindowOutcome */
 /**
  * @typedef {BaseRateLimitState & {
+ *   scope?: "user" | "ip",
  *   metricBoardAnonymous?: boolean,
  *   metricLimit?: number,
  *   metricPeriodMs?: number,
@@ -43,6 +52,7 @@ const { logger, metrics, tracing } = observability;
  *   data: MessageData | NormalizedMessageData | undefined,
  *   clientIp: string,
  *   userName: string,
+ *   user: Pick<import("./presence.mjs").BoardUser, "userSecret" | "group"> | undefined,
  *   now: number,
  *   config: ServerConfig,
  *   boardState?: {canClear?: boolean} | null,
@@ -55,8 +65,18 @@ const RATE_LIMIT_MAP_MAX_SIZE = 4096;
 const RATE_LIMIT_STALE_SCAN_LIMIT = 16;
 
 /** @type {{[key in RateLimitKind]: Map<string, RateLimitState>}} */
-const rateLimitMaps = {
+const ipRateLimitMaps = {
+  cursor: new Map(),
   connection: new Map(),
+  general: new Map(),
+  constructive: new Map(),
+  destructive: new Map(),
+  text: new Map(),
+};
+
+/** @type {Record<WriteRateLimitKind, Map<string, RateLimitState>>} */
+const userRateLimitMaps = {
+  cursor: new Map(),
   general: new Map(),
   constructive: new Map(),
   destructive: new Map(),
@@ -99,7 +119,7 @@ function recordCompletedRateLimitWindow(kind, state, outcome) {
     limit: limit,
     outcome: outcome,
     periodMs: periodMs,
-    scope: "ip",
+    scope: state.scope ?? "ip",
     used: used,
   });
   state.metricRecordedWindowStart = windowStart;
@@ -130,7 +150,8 @@ function pruneOldestStaleRateLimitEntries(map, kind, periodMs, now) {
   if (!(periodMs > 0)) return 0;
   return pruneStaleEntries(
     map,
-    (state) => isRateLimitStateStale(state, periodMs, now),
+    (state) =>
+      isRateLimitStateStale(state, state.metricPeriodMs ?? periodMs, now),
     RATE_LIMIT_STALE_SCAN_LIMIT,
     (state) => recordCompletedRateLimitWindow(kind, state, "pruned"),
   );
@@ -149,36 +170,47 @@ function capRateLimitMap(map, kind) {
 
 /**
  * @param {RateLimitKind} kind
- * @param {string} clientIp
+ * @param {string} key
  * @param {number} now
  * @param {number} periodMs
+ * @param {Map<string, RateLimitState>} [map]
  * @returns {RateLimitState}
  */
-function getIpRateLimitState(kind, clientIp, now, periodMs) {
-  const map = rateLimitMaps[kind];
+function getRateLimitState(
+  kind,
+  key,
+  now,
+  periodMs,
+  map = ipRateLimitMaps[kind],
+) {
+  const existing = touchExisting(map, key);
+  if (existing) return existing;
+
+  // Only new identities grow the map. Avoid scanning it on every point.
   pruneOldestStaleRateLimitEntries(map, kind, periodMs, now);
-
-  const existing = touchExisting(map, clientIp);
-  if (existing) {
-    capRateLimitMap(map, kind);
-    return existing;
-  }
-
   const state = createRateLimitState(now);
-  map.set(clientIp, state);
+  map.set(key, state);
   capRateLimitMap(map, kind);
   return state;
 }
 
 /**
  * @param {RateLimitKind} kind
- * @param {string} clientIp
+ * @param {string} key
  * @param {number} now
  * @param {number} periodMs
  * @param {number} cost
+ * @param {Map<string, RateLimitState>} [map]
  */
-function consumeIpRateLimit(kind, clientIp, now, periodMs, cost) {
-  const state = getIpRateLimitState(kind, clientIp, now, periodMs);
+function consumeRateLimit(
+  kind,
+  key,
+  now,
+  periodMs,
+  cost,
+  map = ipRateLimitMaps[kind],
+) {
+  const state = getRateLimitState(kind, key, now, periodMs, map);
   recordExpiredRateLimitWindowIfNeeded(kind, state, now);
   const next = consumeFixedWindowRateLimit(state, cost, periodMs, now);
   state.windowStart = next.windowStart;
@@ -208,7 +240,7 @@ export function limitSocketHandshakes(config) {
 
     const clientIp = resolveRequestClientIpSafe(config, request);
     const now = Date.now();
-    const state = consumeIpRateLimit(
+    const state = consumeRateLimit(
       "connection",
       clientIp,
       now,
@@ -251,35 +283,69 @@ export function limitSocketHandshakes(config) {
 
 /**
  * @param {RateLimitRequest} request
- * @param {BroadcastRateLimitKind} kind
+ * @param {WriteRateLimitKind} kind
  * @param {number} cost
- * @returns {boolean}
  */
-function enforceIpRateLimit(request, kind, cost) {
-  cost = Math.max(0, Number(cost) || 0);
-  if (cost === 0) return true;
-
-  const limit = getEffectiveRateLimitConfig(
-    kind,
-    request.boardName,
-    request.config,
+function enforceRateLimit(request, kind, cost) {
+  if (!(cost > 0)) return true;
+  const base =
+    kind === "cursor"
+      ? CURSOR_LIMIT
+      : getEffectiveRateLimitConfig(kind, request.boardName, request.config);
+  const multiplier =
+    kind === "cursor"
+      ? 1
+      : USER_GROUPS[request.user?.group ?? UserGroup.NEW].rateMultiplier;
+  // Charge the shared budget only for traffic admitted by the individual budget.
+  return (
+    consumeBudget(
+      request,
+      kind,
+      cost,
+      base.limit * multiplier,
+      base.periodMs,
+      "user",
+    ) &&
+    consumeBudget(
+      request,
+      kind,
+      cost,
+      base.limit * request.config.RATE_LIMIT_IP_MULTIPLIER,
+      base.periodMs,
+      "ip",
+    )
   );
-  const rateLimitState = consumeIpRateLimit(
+}
+
+/**
+ * @param {RateLimitRequest} request
+ * @param {WriteRateLimitKind} kind
+ * @param {number} cost
+ * @param {number} limit
+ * @param {number} periodMs
+ * @param {"user" | "ip"} scope
+ */
+function consumeBudget(request, kind, cost, limit, periodMs, scope) {
+  const personal = scope === "user";
+  const key = (personal && request.user?.userSecret) || request.clientIp;
+  const rateLimitState = consumeRateLimit(
     kind,
-    request.clientIp,
+    key,
     request.now,
-    limit.periodMs,
+    periodMs,
     cost,
+    personal ? userRateLimitMaps[kind] : ipRateLimitMaps[kind],
   );
+  rateLimitState.scope = scope;
   rateLimitState.metricBoardAnonymous = request.boardName === "anonymous";
-  rateLimitState.metricLimit = limit.limit;
-  rateLimitState.metricPeriodMs = limit.periodMs;
-  if (rateLimitState.count <= limit.limit) return true;
-
+  rateLimitState.metricLimit = limit;
+  rateLimitState.metricPeriodMs = periodMs;
+  if (rateLimitState.count <= limit) return true;
   recordCompletedRateLimitWindow(kind, rateLimitState, "exceeded");
+  if (kind === "cursor") return false;
   const retryAfterMs = getRateLimitRemainingMs(
     rateLimitState,
-    limit.periodMs,
+    periodMs,
     request.now,
   );
   const costLogField = kind === "general" ? undefined : `${kind}_cost`;
@@ -289,6 +355,7 @@ function enforceIpRateLimit(request, kind, cost) {
     "wbo.board": request.boardName,
     "user.name": request.userName,
     "wbo.rate_limit.kind": kind,
+    "wbo.rate_limit.scope": scope,
     "wbo.rejection.reason": "rate_limit",
   };
   if (costTraceField) traceExtras[costTraceField] = cost;
@@ -300,13 +367,14 @@ function enforceIpRateLimit(request, kind, cost) {
   /** @type {{[key: string]: unknown}} */
   const logInfo = {
     kind,
+    scope,
     socket: request.socket.id,
     board: request.boardName,
     "client.address": request.clientIp,
     "user.name": request.userName,
     count: rateLimitState.count,
-    limit: limit.limit,
-    period_ms: limit.periodMs,
+    limit,
+    period_ms: periodMs,
     retry_after_ms: retryAfterMs,
   };
   if (costLogField) logInfo[costLogField] = cost;
@@ -317,9 +385,10 @@ function enforceIpRateLimit(request, kind, cost) {
   );
   request.socket.emit(SocketEvents.RATE_LIMITED, {
     event: `${kind.toUpperCase()}_RATE_LIMIT_EXCEEDED`,
+    scope,
     kind,
-    limit: limit.limit,
-    periodMs: limit.periodMs,
+    limit,
+    periodMs,
     retryAfterMs,
   });
   request.socket.disconnect(true);
@@ -328,24 +397,28 @@ function enforceIpRateLimit(request, kind, cost) {
 
 /** @param {RateLimitRequest} request */
 function enforceBroadcastPreNormalization(request) {
-  return enforceIpRateLimit(request, "general", 1);
+  return enforceRateLimit(
+    request,
+    request.data?.tool === TOOL_CODE_BY_ID.cursor ? "cursor" : "general",
+    1,
+  );
 }
 
 /** @param {RateLimitRequest} request */
 function enforceBroadcastPostNormalization(request) {
   return (
     (request.boardState?.canClear === true ||
-      enforceIpRateLimit(
+      enforceRateLimit(
         request,
         "destructive",
         countDestructiveActions(request.data),
       )) &&
-    enforceIpRateLimit(
+    enforceRateLimit(
       request,
       "constructive",
       countConstructiveActions(request.data),
     ) &&
-    enforceIpRateLimit(request, "text", countTextCreationActions(request.data))
+    enforceRateLimit(request, "text", countTextCreationActions(request.data))
   );
 }
 
@@ -353,27 +426,28 @@ function enforceBroadcastPostNormalization(request) {
  * @returns {void}
  */
 function resetRateLimitMaps() {
-  for (const map of Object.values(rateLimitMaps)) map.clear();
+  for (const map of Object.values(ipRateLimitMaps)) map.clear();
+  for (const map of Object.values(userRateLimitMaps)) map.clear();
 }
 
 const rateLimitTestInternals = {
   RATE_LIMIT_MAP_MAX_SIZE,
   RATE_LIMIT_STALE_SCAN_LIMIT,
   getMapSize: function getRateLimitMapSize(/** @type {RateLimitKind} */ kind) {
-    return rateLimitMaps[kind].size;
+    return ipRateLimitMaps[kind].size;
   },
   hasState: function hasRateLimitState(
     /** @type {RateLimitKind} */ kind,
     /** @type {string} */ clientIp,
   ) {
-    return rateLimitMaps[kind].has(clientIp);
+    return ipRateLimitMaps[kind].has(clientIp);
   },
   setState: function setRateLimitState(
     /** @type {RateLimitKind} */ kind,
     /** @type {string} */ clientIp,
     /** @type {RateLimitState} */ state,
   ) {
-    rateLimitMaps[kind].set(clientIp, state);
+    ipRateLimitMaps[kind].set(clientIp, state);
   },
   touchState: function touchRateLimitState(
     /** @type {RateLimitKind} */ kind,
@@ -381,7 +455,7 @@ const rateLimitTestInternals = {
     /** @type {number} */ now,
     /** @type {number} */ periodMs,
   ) {
-    return getIpRateLimitState(kind, clientIp, now, periodMs);
+    return getRateLimitState(kind, clientIp, now, periodMs);
   },
 };
 
