@@ -38,6 +38,88 @@ const moderatorPresenceTest = test.extend({
   serverOptions: { useJWT: true },
 });
 
+test("a nickname is edited inline and updates a stationary remote cursor", async ({
+  boardPage,
+  browser,
+  server,
+}) => {
+  const context = await browser.newContext();
+  const viewer = createBoardPage(await context.newPage(), server);
+  const board = "editable-nickname";
+  try {
+    await Promise.all([boardPage.gotoBoard(board), viewer.gotoBoard(board)]);
+    await Promise.all([
+      boardPage.waitForSocketConnected(),
+      viewer.waitForSocketConnected(),
+    ]);
+    await boardPage.connectedUsersToggle.click();
+    await viewer.connectedUsersToggle.click();
+    const self = boardPage.connectedUsersPanel.locator(
+      ".connected-user-row-self",
+    );
+    const edit = self.getByRole("button", {
+      name: /Edit nickname on all boards/,
+    });
+    const peer = viewer.connectedUsersPanel.locator(
+      ".connected-user-row:not(.connected-user-row-self)",
+    );
+    await expect(peer).toHaveCount(1);
+    await expect(edit).toHaveCSS("text-decoration-line", "none");
+    await expect(peer.locator(".nickname-trigger")).toHaveCount(0);
+    await edit.hover();
+    await expect(edit).toHaveCSS("border-color", "rgb(217, 221, 227)");
+    const oldName =
+      (await self.locator(".connected-user-name-text").textContent())?.trim() ??
+      "";
+    const renamed = oldName.replace(/\S+$/, "@fern");
+    const userId = await self.getAttribute("data-user-id");
+    await edit.press("Enter");
+    const input = self.getByRole("textbox", {
+      name: "Edit nickname on all boards",
+    });
+    await input.fill("Fern!");
+    await expect(input).toHaveAttribute("aria-invalid", "true");
+    await expect(self.locator(".nickname-feedback")).toContainText(
+      "Use up to 12 lowercase letters",
+    );
+    await input.press("Escape");
+    await expect(edit).toBeFocused();
+    await expect(peer.locator(".connected-user-name-text")).toHaveText(oldName);
+
+    await edit.press("Enter");
+    await input.fill("fern");
+    await expect(self.locator(".nickname-feedback")).toBeEmpty();
+    await boardPage.moveCursor("#225588", 100, 100);
+    const cursorName = viewer.page.locator(".opcursor-name");
+    await expect(cursorName).toContainText(oldName);
+    await input.press("Enter");
+    await expect(cursorName).toContainText(renamed);
+    await expect(peer.locator(".connected-user-name-text")).toHaveText(renamed);
+    await expect(self).toHaveAttribute("data-user-id", userId ?? "");
+
+    const other = viewer.connectedUsersPanel.locator(
+      ".connected-user-row-self",
+    );
+    await other.locator(".nickname-trigger").click();
+    await other.locator("input").fill("fern");
+    await other.locator(".nickname-save").click();
+    await expect(other.locator(".nickname-feedback")).toHaveText(
+      "This name is unavailable.",
+    );
+
+    await edit.press("Enter");
+    await input.fill("");
+    await input.press("Enter");
+    await expect(self.locator(".nickname-feedback")).toContainText(
+      "once every 12 hours",
+    );
+    await expect(input).toBeVisible();
+    await expect(peer.locator(".connected-user-name-text")).toHaveText(renamed);
+  } finally {
+    await context.close();
+  }
+});
+
 test.describe("collaboration and rate limiting", () => {
   test("collaboration stays legible across two pages", async ({
     boardPage,
