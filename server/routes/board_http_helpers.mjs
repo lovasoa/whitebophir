@@ -194,10 +194,9 @@ function ensureBoardUserSecretCookie(request, response, parsedUrl, config) {
   const existingUserSecret = getUserSecretFromCookieHeader(
     request.headers.cookie,
   );
-  if (existingUserSecret !== "") return;
   appendSetCookieHeader(
     response,
-    serializeUserSecretCookie(generateUserSecret(), {
+    serializeUserSecretCookie(existingUserSecret || generateUserSecret(), {
       path: getUserSecretCookiePath(parsedUrl.pathname),
       secure: requestScheme(request, config) === "https",
     }),
