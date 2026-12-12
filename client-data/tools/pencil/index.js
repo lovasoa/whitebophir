@@ -24,6 +24,7 @@
  * @licend
  */
 
+import { drawingPointerFor } from "../../js/drawing_pointer.js";
 import { beginDrawingPerformance } from "../../js/drawing_performance.js";
 import { logFrontendEvent } from "../../js/frontend_logging.js";
 import { LIMITS } from "../../js/message_common.js";
@@ -292,7 +293,6 @@ function createInitialState(ctx) {
     viewport: runtime.viewport,
     preferences: runtime.preferences,
     writes: runtime.writes,
-    rateLimits: runtime.rateLimits,
     runtimeConfig: runtime.config,
     ids: runtime.ids,
     interaction: runtime.interaction,
@@ -302,7 +302,7 @@ function createInitialState(ctx) {
       Number(serverConfig.MAX_CHILDREN) > 0
         ? Number(serverConfig.MAX_CHILDREN)
         : defaultMaxPencilChildren,
-    minPencilIntervalMs: computeMinPencilIntervalMs(runtime.rateLimits),
+    minPencilIntervalMs: 16,
     hasUsedStylus: false,
     curLineId: "",
     lastTime: performance.now(),
@@ -335,25 +335,6 @@ function createInitialState(ctx) {
     }),
     mouseCursor: `url('${ctx.assetUrl("cursor.svg")}') 2 2, crosshair`,
   };
-}
-
-/**
- * @param {unknown} value
- * @param {number} fallback
- * @returns {number}
- */
-function getPositiveNumber(value, fallback) {
-  const number = Number(value);
-  return number > 0 ? number : fallback;
-}
-
-/** @param {ToolRuntimeModules["rateLimits"]} rateLimits */
-function computeMinPencilIntervalMs(rateLimits) {
-  const generalLimit = rateLimits.getEffectiveRateLimit("general");
-  return (
-    getPositiveNumber(generalLimit.periodMs, 4096) /
-    getPositiveNumber(generalLimit.limit, 192)
-  );
 }
 
 /**
@@ -437,7 +418,7 @@ export function createPencilMoveEffect(state, x, y, now, force = false) {
     state.curLineId === "" ||
     (state.hasSentPoint &&
       ((x === state.lastPointX && y === state.lastPointY) ||
-        (!force && now - state.lastTime <= state.minPencilIntervalMs)))
+        (!force && now - state.lastTime < state.minPencilIntervalMs)))
   ) {
     return {
       appendMessage: null,
@@ -572,7 +553,7 @@ function commitActiveStroke(state) {
  */
 function finishActiveStroke(state, reason = "release") {
   if (reason === "tool-change" && !Number.isNaN(state.pendingX))
-    move(state, state.pendingX, state.pendingY, undefined, true);
+    appendPoint(state, state.pendingX, state.pendingY, undefined, true);
   flushPendingDraws(state);
   commitActiveStroke(state);
   clearActiveStrokeState(state, true, reason);
@@ -967,6 +948,8 @@ export function press(state, x, y, evt) {
     handleAutoWhiteOut(state, evt);
   }
   state.measurement?.finish("replaced", true);
+  const { type } = drawingPointerFor(evt);
+  state.minPencilIntervalMs = type === "touch" || type === "pen" ? 8 : 16;
   state.measurement = beginDrawingPerformance(
     toolId,
     evt,
@@ -995,16 +978,25 @@ export function press(state, x, y, evt) {
 }
 
 /**
- * Sends live pencil append messages while throttling to the configured write
- * rate. Local rendering still goes through `draw()`, so this stays focused on
- * input policy rather than DOM mutation.
+ * The tool listener's trailing boolean identifies touch input. Only internal
+ * final points can bypass the sampling interval.
  * @param {PencilState} state
  * @param {number} x
  * @param {number} y
  * @param {MouseEvent | TouchEvent | undefined} evt
- * @param {boolean} [force]
  */
-export function move(state, x, y, evt, force = false) {
+export function move(state, x, y, evt) {
+  appendPoint(state, x, y, evt, false);
+}
+
+/**
+ * @param {PencilState} state
+ * @param {number} x
+ * @param {number} y
+ * @param {MouseEvent | TouchEvent | undefined} evt
+ * @param {boolean} force
+ */
+function appendPoint(state, x, y, evt, force) {
   const now = performance.now();
   state.measurement?.input(x, y, evt?.timeStamp ?? now, now);
   const effect = createPencilMoveEffect(state, x, y, now, force);
@@ -1050,7 +1042,7 @@ export function move(state, x, y, evt, force = false) {
  */
 export function release(state, x, y) {
   // The write runtime still enforces the network budget for this final point.
-  move(state, x, y, undefined, true);
+  appendPoint(state, x, y, undefined, true);
   finishActiveStroke(state);
 }
 

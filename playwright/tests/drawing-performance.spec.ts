@@ -10,12 +10,10 @@ declare global {
   }
 }
 
-test("opt-in User Timing exposes drawing context and bounds retained history", async ({
-  page,
-  boardPage,
-  server,
-}) => {
-  const boardName = "user-timing";
+async function collectDrawingMeasures(
+  page: import("@playwright/test").Page,
+  boardName: string,
+) {
   await page.route(`**/boards/${boardName}?*`, async (route) => {
     const response = await route.fetch();
     await route.fulfill({
@@ -34,6 +32,81 @@ test("opt-in User Timing exposes drawing context and bounds retained history", a
           window.drawingMeasures.push(entry as PerformanceMeasure);
     }).observe({ type: "measure", buffered: true });
   });
+}
+
+const limitedTest = test.extend({
+  serverOptions: { env: { WBO_MAX_EMIT_COUNT: "*:2/5s" } },
+});
+
+limitedTest(
+  "drawing telemetry separates local pacing from an explicit server cutoff",
+  async ({ boardPage, page }) => {
+    const boardName = "drawing-limit";
+    await collectDrawingMeasures(page, boardName);
+    await boardPage.gotoBoard(boardName);
+    await boardPage.selectTool("pencil");
+    await boardPage.waitForBoardWritable();
+    await page.mouse.move(170, 220);
+    await page.mouse.down();
+    await page.mouse.move(370, 230, { steps: 5 });
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.WBOApp.writes.localRateLimitedUntil),
+      )
+      .toBeGreaterThan(0);
+    await page.mouse.up();
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.drawingMeasures[0]?.detail.drawing),
+      )
+      .toMatchObject({
+        terminationReason: "release",
+        rateLimitSource: "client",
+        rateLimitKind: "general",
+        rateLimitScope: "user",
+      });
+    expect(
+      await page.evaluate(
+        () => window.drawingMeasures[0]?.detail.drawing.rateLimitWaitMs,
+      ),
+    ).toBeGreaterThan(0);
+
+    await page.mouse.move(180, 240);
+    await page.mouse.down();
+    await page.mouse.move(300, 260, { steps: 3 });
+    // Bypass local pacing so the server rejects an actual message mid-stroke.
+    await page.evaluate(
+      ({ tool, type }) =>
+        window.WBOApp.connection.socket?.emit("broadcast", {
+          tool,
+          type,
+          id: "extra-write",
+          color: "#123456",
+          size: 10,
+        }),
+      { tool: TOOL_CODE_BY_ID.pencil, type: MutationType.CREATE },
+    );
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.drawingMeasures[1]?.detail.drawing),
+      )
+      .toMatchObject({
+        terminationReason: "rate-limit",
+        rateLimitSource: "server",
+        rateLimitKind: "general",
+        rateLimitScope: "user",
+      });
+    await page.mouse.up();
+  },
+);
+
+test("opt-in User Timing exposes drawing context and bounds retained history", async ({
+  page,
+  boardPage,
+  server,
+}) => {
+  const boardName = "user-timing";
+  await collectDrawingMeasures(page, boardName);
   await boardPage.gotoBoard(boardName);
   await expect(page.locator("html")).toHaveAttribute(
     "data-wbo-performance",
@@ -87,6 +160,11 @@ test("opt-in User Timing exposes drawing context and bounds retained history", a
     toolId: "pencil",
     inputType: "mouse",
     terminationReason: "release",
+    userGroup: "new",
+    rateLimitSource: "none",
+    rateLimitKind: "none",
+    rateLimitWaitMs: 0,
+    pointIntervalMs: 16,
     strokeStartTimeMs: result.start,
     strokeDurationMs: result.duration,
   });
@@ -588,6 +666,36 @@ for (const tool of ["pencil", "straight-line"]) {
   });
 }
 
+test("a pen that dispatches mouse events keeps the faster pencil interval", async ({
+  page,
+  boardPage,
+}) => {
+  const name = "feedback-pen";
+  await collectDrawingMeasures(page, name);
+  await boardPage.gotoBoard(name);
+  await boardPage.waitForBoardWritable();
+  await boardPage.selectTool("pencil");
+  const cdp = await page.context().newCDPSession(page);
+  for (const type of ["mousePressed", "mouseMoved", "mouseReleased"] as const) {
+    await cdp.send("Input.dispatchMouseEvent", {
+      type,
+      pointerType: "pen",
+      button: "left",
+      buttons: type === "mouseReleased" ? 0 : 1,
+      x: type === "mousePressed" ? 350 : 500,
+      y: 240,
+      clickCount: 1,
+    });
+  }
+  await expect
+    .poll(() => page.evaluate(() => window.drawingMeasures[0]?.detail.drawing))
+    .toMatchObject({
+      inputType: "pen",
+      pointIntervalMs: 8,
+      terminationReason: "release",
+    });
+});
+
 test("touch cancellation publishes the measured portion and deletes the stroke", async ({
   page,
   boardPage,
@@ -633,9 +741,11 @@ test("touch cancellation publishes the measured portion and deletes the stroke",
   await expect
     .poll(() => page.evaluate(() => window.drawingSummaries.length))
     .toBe(1);
-  expect(
-    await page.evaluate(() => window.drawingSummaries[0]?.terminationReason),
-  ).toBe("cancel");
+  expect(await page.evaluate(() => window.drawingSummaries[0])).toMatchObject({
+    terminationReason: "cancel",
+    inputType: "touch",
+    pointIntervalMs: 8,
+  });
   await expect(page.locator("#drawingArea path")).toHaveCount(0);
   await expect
     .poll(() => page.evaluate(() => window.WBOApp.writes.bufferedWrites.length))

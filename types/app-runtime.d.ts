@@ -402,6 +402,7 @@ export type ClientSocketIncomingEventMap = {
   [SocketEvents.RATE_LIMITED]: {
     event: string;
     kind: RateLimitKind;
+    scope?: "user" | "ip";
     limit: number;
     periodMs: number;
     retryAfterMs: number;
@@ -833,7 +834,6 @@ export type ToolRuntimeModules = {
     AppPreferenceModule,
     "getColor" | "getSize" | "setSize" | "getOpacity"
   >;
-  rateLimits: Pick<AppRateLimitModule, "getEffectiveRateLimit">;
   toolRegistry: Pick<
     AppToolRegistryModule,
     "current" | "change" | "flushPendingDraws"

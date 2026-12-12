@@ -30,7 +30,12 @@ export function attachFullRuntimeModules(tools, options) {
   tools.ui = ui;
   tools.interaction = new InteractionModule();
   tools.ids = new IdModule();
-  tools.rateLimits = new RateLimitModule(tools.config, tools.identity);
+  tools.access = new AccessModule(() => tools);
+  tools.rateLimits = new RateLimitModule(
+    tools.config,
+    tools.identity,
+    tools.access,
+  );
   tools.toolRegistry = new ToolRegistryModule(
     () => tools,
     options.logBoardEvent,
@@ -45,7 +50,6 @@ export function attachFullRuntimeModules(tools, options) {
   tools.optimistic = new OptimisticModule(() => tools);
   tools.connection = new ConnectionModule(() => tools, options.logBoardEvent);
   tools.connection.socketIOExtraHeaders = options.socketIOExtraHeaders;
-  tools.access = new AccessModule(() => tools);
   tools.presence = new PresenceModule(() => tools);
   tools.messages = new MessageModule(
     tools.toolRegistry,

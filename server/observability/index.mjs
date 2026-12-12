@@ -775,11 +775,11 @@ function recordBoardMessage(message, errorType) {
 /**
  * @param {{
  *   boardAnonymous?: boolean,
- *   kind: "general" | "constructive" | "destructive" | "text",
+ *   kind: "general" | "constructive" | "destructive" | "text" | "cursor",
  *   limit: number,
  *   outcome: "disconnect" | "exceeded" | "expired" | "pruned",
  *   periodMs: number,
- *   scope: "ip" | "socket",
+ *   scope: "ip" | "user",
  *   used: number,
  * }} sample
  * @returns {void}

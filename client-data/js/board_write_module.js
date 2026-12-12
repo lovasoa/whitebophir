@@ -4,6 +4,7 @@ import {
   collectOptimisticAffectedIds,
   collectOptimisticDependencyIds,
 } from "./optimistic_mutation.js";
+import { recordRateLimit } from "./drawing_performance.js";
 import RateLimitCommon from "./rate_limit_common.js";
 import {
   recordRateLimitUsage,
@@ -118,32 +119,34 @@ export class WriteModule {
    */
   getBufferedWriteBudgetWaitMs(bufferedWrite, now) {
     const Tools = this.getTools();
-    return RATE_LIMIT_KINDS.reduce((waitMs, kind) => {
+    let waitMs = 0;
+    for (const kind of RATE_LIMIT_KINDS) {
       const cost = bufferedWrite.costs[kind];
-      if (!(cost > 0)) return waitMs;
+      if (!(cost > 0)) continue;
       const definition = Tools.rateLimits.getEffectiveRateLimit(kind);
-      if (!(definition.periodMs > 0)) return waitMs;
-      return Math.max(
-        waitMs,
-        getRateLimitHistoryWaitMs(
-          this.localRateLimitStates[kind],
-          cost,
-          definition.limit,
-          definition.periodMs + RATE_LIMIT_WINDOW_SAFETY_MS,
-          now,
-        ),
+      if (!(definition.periodMs > 0)) continue;
+      const delay = getRateLimitHistoryWaitMs(
+        this.localRateLimitStates[kind],
+        cost,
+        definition.limit,
+        definition.periodMs + RATE_LIMIT_WINDOW_SAFETY_MS,
+        now,
       );
-    }, 0);
+      if (delay > waitMs) {
+        waitMs = delay;
+        this.localRateLimitKind = kind;
+      }
+    }
+    return waitMs;
   }
 
-  /**
-   * @param {BufferedWrite} bufferedWrite
-   * @param {number} now
-   * @returns {boolean}
-   */
+  /** @param {BufferedWrite} bufferedWrite @param {number} now */
   deferBufferedWriteIfRateLimited(bufferedWrite, now) {
     const waitMs = this.getBufferedWriteBudgetWaitMs(bufferedWrite, now);
     if (!(waitMs > 0)) return false;
+    if (now + waitMs > bufferedWrite.notBeforeMs && this.localRateLimitKind) {
+      recordRateLimit("client", this.localRateLimitKind, waitMs);
+    }
     bufferedWrite.notBeforeMs = Math.max(
       bufferedWrite.notBeforeMs,
       now + waitMs,
@@ -407,8 +410,13 @@ export class WriteModule {
     }
 
     if (toolName === "cursor") {
-      mountedTool.draw(/** @type {LiveBoardMessage} */ (data), true);
-      return this.send(data) !== false;
+      // Cursor positions expire. Never queue one behind persistent edits.
+      const cursor = /** @type {LiveBoardMessage} */ (data);
+      mountedTool.draw(cursor, true);
+      Tools.messages.observeMessage(cursor);
+      Tools.presence.updateCurrentConnectedUserFromActivity(cursor);
+      Tools.connection.socket.emit(SocketEvents.BROADCAST, cursor);
+      return true;
     }
 
     const trackedData = this.assignClientMutationId(

@@ -508,7 +508,6 @@ export function createToolRuntimeModules(mountedTools) {
     writes: mountedTools.writes,
     identity: mountedTools.identity,
     preferences: mountedTools.preferences,
-    rateLimits: mountedTools.rateLimits,
     toolRegistry: mountedTools.toolRegistry,
     interaction: mountedTools.interaction,
     config: mountedTools.config,

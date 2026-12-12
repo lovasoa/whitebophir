@@ -32,9 +32,10 @@ import {
   createToolIconBadge,
   updateToolIconBadge,
 } from "../../js/tool_icon_badge.js";
+import { CURSOR_INTERVAL_MS } from "../../js/rate_limit_common.js";
 import { TOOL_CODE_BY_ID, TOOL_ID_BY_CODE } from "../tool-order.js";
 
-/** @import { ToolBootContext, ToolRuntimeModules } from "../../../types/app-runtime" */
+/** @import { ToolBootContext } from "../../../types/app-runtime" */
 /** @typedef {ReturnType<typeof boot>} CursorState */
 /** @typedef {ReturnType<typeof createBoardHtmlOverlay>} BoardHtmlOverlay */
 
@@ -49,16 +50,6 @@ const CURSOR_TTL_MS = 1000 * 5;
 function getPositiveNumber(value, fallback) {
   const number = Number(value);
   return number > 0 ? number : fallback;
-}
-
-/** @param {ToolRuntimeModules["rateLimits"]} rateLimits */
-function computeMinCursorUpdateIntervalMs(rateLimits) {
-  const generalLimit = rateLimits.getEffectiveRateLimit("general");
-  return (
-    (getPositiveNumber(generalLimit.periodMs, 4096) /
-      getPositiveNumber(generalLimit.limit, 192)) *
-    2
-  );
 }
 
 /**
@@ -229,7 +220,6 @@ export function boot(ctx) {
     viewport: runtime.viewport,
     writes: runtime.writes,
     preferences: runtime.preferences,
-    rateLimits: runtime.rateLimits,
     interaction: runtime.interaction,
     toolRegistry: runtime.toolRegistry,
     connection: runtime.connection,
@@ -248,9 +238,7 @@ export function boot(ctx) {
     color: runtime.preferences.getColor(),
     size: runtime.preferences.getSize(),
     opacity: runtime.preferences.getOpacity(),
-    minCursorUpdateIntervalMs: computeMinCursorUpdateIntervalMs(
-      runtime.rateLimits,
-    ),
+    minCursorUpdateIntervalMs: CURSOR_INTERVAL_MS,
   };
 }
 

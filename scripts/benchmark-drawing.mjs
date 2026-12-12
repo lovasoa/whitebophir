@@ -118,15 +118,6 @@ try {
             // Throttle before boot, avoiding an artificial cold first frame
             // caused by changing CPU speed after the board has already painted.
             await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpuRate });
-            // Keep the production point interval while allowing repeated benchmark writes.
-            await page.route("**/tools/pencil/index.js", async (route) => {
-              const response = await route.fetch();
-              const body = (await response.text()).replace(
-                "minPencilIntervalMs: computeMinPencilIntervalMs(runtime.rateLimits),",
-                "minPencilIntervalMs: 20,",
-              );
-              await route.fulfill({ response, body });
-            });
             await page.goto(
               `http://127.0.0.1:${started.port}/boards/${name}#0,0,${drawingScale}`,
             );

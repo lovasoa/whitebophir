@@ -1,4 +1,5 @@
 import { getToolRuntimeAssetPath } from "../tools/tool-defaults.js";
+import { USER_GROUPS, groupForUser } from "./moderation_groups.js";
 import RateLimitCommon from "./rate_limit_common.js";
 
 /** @import { AppConfigModule, AppIdentityModule, LiveBoardMessage, RateLimitKind } from "../../types/app-runtime" */
@@ -72,12 +73,15 @@ export class IdModule {
 export class RateLimitModule {
   #config;
   #identity;
+  #access;
 
   /**
    * @param {AppConfigModule} config
    * @param {AppIdentityModule} identity
+   * @param {Pick<import("../../types/app-runtime").AppToolsState["access"], "boardState">} access
    */
-  constructor(config, identity) {
+  constructor(config, identity, access) {
+    this.#access = access;
     this.#config = config;
     this.#identity = identity;
   }
@@ -96,17 +100,23 @@ export class RateLimitModule {
 
   /** @param {RateLimitKind} kind */
   getEffectiveRateLimit(kind) {
-    return RateLimitCommon.getEffectiveRateLimitDefinition(
+    const definition = RateLimitCommon.getEffectiveRateLimitDefinition(
       this.getRateLimitDefinition(kind),
       this.#identity.boardName,
     );
+    definition.limit *=
+      USER_GROUPS[groupForUser(this.#access.boardState)].rateMultiplier;
+    return definition;
   }
 
   /** @param {LiveBoardMessage} message */
   getBufferedWriteCosts(message) {
     return RATE_LIMIT_KINDS.reduce(
       (costs, kind) => {
-        costs[kind] = RateLimitCommon.getRateLimitCost(kind, message);
+        costs[kind] =
+          kind === "destructive" && this.#access.boardState.canClear
+            ? 0
+            : RateLimitCommon.getRateLimitCost(kind, message);
         return costs;
       },
       /** @type {import("../../types/app-runtime").RateLimitCosts} */ ({}),

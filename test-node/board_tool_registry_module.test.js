@@ -31,11 +31,11 @@ test("tool registries retain their own board configuration and viewport", async 
   assert.equal(second.shouldDisableTool("pencil"), true);
 });
 
-test("tool runtime keeps private method receivers and live interaction and access state", async () => {
+test("tool runtime keeps live interaction and access state", async () => {
   const { createToolRuntimeModules } = await import(
     "../client-data/js/board_tool_registry_module.js"
   );
-  const { InteractionModule, RateLimitModule } = await import(
+  const { InteractionModule } = await import(
     "../client-data/js/board_full_runtime_modules.js"
   );
   const interaction = new InteractionModule();
@@ -45,14 +45,6 @@ test("tool runtime keeps private method receivers and live interaction and acces
       /** @type {unknown} */ ({
         viewportState: { controller: {} },
         interaction,
-        rateLimits: new RateLimitModule(
-          {
-            serverConfig: {
-              RATE_LIMITS: { general: { limit: 8, periodMs: 1000 } },
-            },
-          },
-          { boardName: "test", token: null },
-        ),
         access: {
           get canEdit() {
             return canEdit;
@@ -61,10 +53,6 @@ test("tool runtime keeps private method receivers and live interaction and acces
       })
     );
   const runtime = createToolRuntimeModules(tools);
-  assert.deepEqual(runtime.rateLimits.getEffectiveRateLimit("general"), {
-    limit: 8,
-    periodMs: 1000,
-  });
   runtime.interaction.suppressOwnCursor("pencil");
   interaction.releaseOwner("pencil");
   assert.equal(runtime.interaction.isOwnCursorSuppressed(), false);

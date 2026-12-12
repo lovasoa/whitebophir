@@ -850,6 +850,7 @@ async function handleSocketConnection(socket, config, moderation) {
               boardName,
               data: undefined,
               clientIp,
+              user: getBoardUserMap(boardName).get(socket.id),
               userName: getSocketUserName(socket, clientIp),
               now: Date.now(),
               config,

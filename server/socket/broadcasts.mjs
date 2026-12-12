@@ -210,6 +210,7 @@ async function handleBroadcastWriteMessage(
       data,
       clientIp,
       userName,
+      user,
       now,
       config,
     })
@@ -263,6 +264,7 @@ async function handleBroadcastWriteMessage(
       data: normalizedData,
       clientIp,
       userName,
+      user,
       now,
       config,
       boardState,
