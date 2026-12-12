@@ -228,3 +228,43 @@ test("text creation counters charge creates and url-like text updates", () => {
     1,
   );
 });
+
+test("live reputation scales board overrides without penalizing previously banned users", () => {
+  const {
+    RateLimitModule,
+  } = require("../client-data/js/board_full_runtime_modules.js");
+  const { UserGroup } = require("../client-data/js/moderation_groups.js");
+  const {
+    DEFAULT_BOARD_STATE,
+  } = require("../client-data/js/board_page_state.js");
+  const access = { boardState: { ...DEFAULT_BOARD_STATE } };
+  const rates = new RateLimitModule(
+    {
+      serverConfig: {
+        RATE_LIMITS: {
+          general: {
+            limit: 50,
+            periodMs: 5000,
+            overrides: { shared: { limit: 10, periodMs: 1000 } },
+          },
+        },
+      },
+    },
+    { boardName: "shared", token: null },
+    access,
+  );
+  for (const [group, expected] of /** @type {const} */ ([
+    [UserGroup.PREVIOUSLY_BANNED, 10],
+    [UserGroup.NEW, 10],
+    [UserGroup.SPROUT, 20],
+    [UserGroup.REGULAR, 40],
+    [UserGroup.OLD_TIMER, 80],
+    [UserGroup.MODERATOR, 160],
+  ])) {
+    access.boardState.group = group;
+    assert.deepEqual(rates.getEffectiveRateLimit("general"), {
+      limit: expected,
+      periodMs: 1000,
+    });
+  }
+});

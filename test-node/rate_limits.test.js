@@ -2,7 +2,13 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { MutationType } = require("../client-data/js/message_tool_metadata.js");
 const {
-  TOOL_BY_ID: { clear: Clear, eraser: Eraser, pencil: Pencil, text: Text },
+  TOOL_BY_ID: {
+    cursor: Cursor,
+    clear: Clear,
+    eraser: Eraser,
+    pencil: Pencil,
+    text: Text,
+  },
 } = require("../client-data/tools/manifest.js");
 
 const {
@@ -41,6 +47,8 @@ async function withSocketConfig(overrides, run) {
 
 test("configuration provides sane default rate-limit ordering", () => {
   const config = createConfig();
+  assert.equal(config.MAX_CHILDREN, 1000);
+  assert.equal(config.RATE_LIMIT_IP_MULTIPLIER, 32);
   assert.equal(config.IP_SOURCE, "remoteAddress");
   assert.equal(config.TRUST_PROXY_HOPS, 0);
   assert.ok(config.DESTRUCTIVE_ACTION_RATE_LIMITS.limit > 0);
@@ -109,7 +117,7 @@ test("general rate limit closes the socket when exceeded", async () => {
   );
 });
 
-test("general rate limit is shared by IP across boards", async () => {
+test("cookieless users share an allowance across boards on one IP", async () => {
   await withSocketConfig(
     {
       GENERAL_RATE_LIMITS: { limit: 1, periodMs: 10_000, overrides: {} },
@@ -149,6 +157,7 @@ test("general rate limit is shared by IP across boards", async () => {
           event: "rate-limited",
           payload: {
             event: "GENERAL_RATE_LIMIT_EXCEEDED",
+            scope: "user",
             kind: "general",
             limit: 1,
             periodMs: 10_000,
@@ -158,6 +167,67 @@ test("general rate limit is shared by IP across boards", async () => {
           },
         },
       );
+    },
+  );
+});
+
+test("tabs share a user budget and independent users share the larger IP ceiling", async () => {
+  await withSocketConfig(
+    {
+      GENERAL_RATE_LIMITS: { limit: 1, periodMs: 10_000, overrides: {} },
+      RATE_LIMIT_IP_MULTIPLIER: 2,
+    },
+    async (sockets) => {
+      /** @param {string} id @param {string} secret */
+      async function send(id, secret) {
+        const client = createSocket({
+          id,
+          query: { board: "budget" },
+          headers: { cookie: `wbo-user-secret-v1=${secret.repeat(32)}` },
+        });
+        await sockets.__test.handleSocketConnection(
+          client.socket,
+          sockets.__config,
+        );
+        assert.ok(client.handlers.broadcast);
+        await client.handlers.broadcast({});
+        return client.emitted.find((event) => event.event === "rate-limited")
+          ?.payload;
+      }
+      assert.equal(await send("first", "a"), undefined);
+      assert.equal((await send("second-tab", "a")).limit, 1);
+      assert.equal(await send("second-user", "b"), undefined);
+      const rejected = await send("third-user", "c");
+      assert.equal(rejected.scope, "ip");
+      assert.equal(rejected.limit, 2);
+    },
+  );
+});
+
+test("excess cursors are dropped without spending the drawing budget or disconnecting", async () => {
+  await withSocketConfig(
+    { GENERAL_RATE_LIMITS: { limit: 1, periodMs: 10_000, overrides: {} } },
+    async (sockets) => {
+      const { socket, handlers, broadcasted } = createSocket({
+        query: { board: "cursor-budget" },
+      });
+      await sockets.__test.handleSocketConnection(socket, sockets.__config);
+      assert.ok(handlers.broadcast);
+      for (let i = 0; i < 30; i++)
+        await handlers.broadcast({
+          tool: Cursor.id,
+          type: MutationType.UPDATE,
+          x: i,
+          y: 20,
+          color: "#001122",
+          size: 10,
+        });
+      assert.equal(
+        broadcasted.filter((e) => e.event === "broadcast").length,
+        25,
+      );
+      await handlers.broadcast({});
+      assert.equal(socket.disconnectCalls.length, 0);
     },
   );
 });
@@ -259,7 +329,7 @@ test("all rate-limit maps use bounded stale cleanup", async () => {
   });
 });
 
-test("destructive per-IP rate limit closes the socket when exceeded", async () => {
+test("destructive rate limit closes the socket when exceeded", async () => {
   await withSocketConfig(
     {
       GENERAL_RATE_LIMITS: { limit: 10, periodMs: 4096, overrides: {} },
@@ -292,6 +362,7 @@ test("destructive per-IP rate limit closes the socket when exceeded", async () =
           event: "rate-limited",
           payload: {
             event: "DESTRUCTIVE_RATE_LIMIT_EXCEEDED",
+            scope: "user",
             kind: "destructive",
             limit: 0,
             periodMs: 10_000,
@@ -303,7 +374,7 @@ test("destructive per-IP rate limit closes the socket when exceeded", async () =
   );
 });
 
-test("canClear users bypass the destructive per-IP rate limit", async () => {
+test("canClear users bypass the destructive rate limit", async () => {
   const moderatorSecret = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
   await withSocketConfig(
     {
@@ -344,11 +415,11 @@ test("canClear users bypass the destructive per-IP rate limit", async () => {
   );
 });
 
-test("canClear users still hit the general per-IP rate limit", async () => {
+test("moderators get 16 base allowances and still hit the general limit", async () => {
   const moderatorSecret = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
   await withSocketConfig(
     {
-      GENERAL_RATE_LIMITS: { limit: 0, periodMs: 4096, overrides: {} },
+      GENERAL_RATE_LIMITS: { limit: 1, periodMs: 4096, overrides: {} },
       DESTRUCTIVE_ACTION_RATE_LIMITS: {
         limit: 0,
         periodMs: 10_000,
@@ -370,6 +441,8 @@ test("canClear users still hit the general per-IP rate limit", async () => {
       await sockets.__test.handleSocketConnection(socket, sockets.__config);
 
       assert.ok(handlers.broadcast);
+      for (let i = 0; i < 16; i++) await handlers.broadcast({});
+      assert.equal(socket.disconnectCalls.length, 0);
       await handlers.broadcast({
         tool: Clear.id,
         type: MutationType.CLEAR,
@@ -383,10 +456,12 @@ test("canClear users still hit the general per-IP rate limit", async () => {
           event: "rate-limited",
           payload: {
             event: "GENERAL_RATE_LIMIT_EXCEEDED",
+            scope: "user",
             kind: "general",
-            limit: 0,
+            limit: 16,
             periodMs: 4096,
-            retryAfterMs: 4096,
+            retryAfterMs: emitted.find((e) => e.event === "rate-limited")
+              ?.payload.retryAfterMs,
           },
         },
       );
@@ -394,7 +469,7 @@ test("canClear users still hit the general per-IP rate limit", async () => {
   );
 });
 
-test("constructive per-IP rate limit closes the socket when exceeded", async () => {
+test("constructive rate limit closes the socket when exceeded", async () => {
   await withSocketConfig(
     {
       GENERAL_RATE_LIMITS: { limit: 10, periodMs: 4096, overrides: {} },
@@ -429,6 +504,7 @@ test("constructive per-IP rate limit closes the socket when exceeded", async () 
           event: "rate-limited",
           payload: {
             event: "CONSTRUCTIVE_RATE_LIMIT_EXCEEDED",
+            scope: "user",
             kind: "constructive",
             limit: 0,
             periodMs: 10_000,
@@ -440,7 +516,7 @@ test("constructive per-IP rate limit closes the socket when exceeded", async () 
   );
 });
 
-test("text per-IP rate limit closes the socket when text creation is exceeded", async () => {
+test("text rate limit closes the socket when text creation is exceeded", async () => {
   await withSocketConfig(
     {
       GENERAL_RATE_LIMITS: { limit: 10, periodMs: 4096, overrides: {} },
@@ -482,6 +558,7 @@ test("text per-IP rate limit closes the socket when text creation is exceeded", 
           event: "rate-limited",
           payload: {
             event: "TEXT_RATE_LIMIT_EXCEEDED",
+            scope: "user",
             kind: "text",
             limit: 0,
             periodMs: 10_000,
@@ -543,6 +620,7 @@ test("url-like text updates consume text rate-limit budget", async () => {
         event: "rate-limited",
         payload: {
           event: "TEXT_RATE_LIMIT_EXCEEDED",
+          scope: "user",
           kind: "text",
           limit: 1,
           periodMs: 10_000,

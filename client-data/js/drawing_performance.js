@@ -2,6 +2,7 @@
  * Opt-in, vendor-neutral ink feedback timing. Times are rendering opportunities,
  * not measurements of physical display latency. No input points are retained.
  */
+import { groupForUser, UserGroup } from "./moderation_groups.js";
 import {
   measurePerformance,
   performanceMetricsEnabled,
@@ -84,6 +85,31 @@ export function beginDrawingPerformance(
   return new DrawingPerformance(toolId, event, x, y, sample, pointIntervalMs);
 }
 
+const groupNames = Object.fromEntries(
+  Object.entries(UserGroup).map(([name, id]) => [id, name.toLowerCase()]),
+);
+
+/** @param {"client" | "server"} source
+ * @param {import("../../types/app-runtime").RateLimitKind} kind
+ * @param {number} retryAfterMs
+ * @param {"ip" | "user"} [scope] */
+export function recordRateLimit(source, kind, retryAfterMs, scope = "user") {
+  if (!performanceMetricsEnabled()) return;
+  const now = performance.now();
+  const app = window.WBOApp;
+  const userGroup = groupNames[groupForUser(app.access.boardState)];
+  // A server rejection can arrive after release or for a non-drawing tool.
+  measurePerformance("wbo.rate_limit", {
+    start: now,
+    end: now,
+    detail: { rateLimit: { source, kind, scope, retryAfterMs, userGroup } },
+  });
+  for (const stroke of strokes) {
+    if (stroke.reason) continue;
+    stroke.recordWait(now, source, kind, retryAfterMs, scope);
+  }
+}
+
 class DrawingPerformance {
   /** @param {string} toolId @param {MouseEvent | TouchEvent} event
    * @param {number} x @param {number} y @param {DrawingInput} sample
@@ -151,7 +177,45 @@ class DrawingPerformance {
       passive: true,
       capture: true,
     });
+    this.waitMs = 0;
+    this.waitStart = 0;
+    this.waitEnd = 0;
+    this.rateLimitSource = "none";
+    this.rateLimitKind = "none";
+    this.rateLimitScope = "none";
+    const app = typeof window !== "undefined" ? window.WBOApp : null;
+    const writes = app?.writes;
+    if (
+      writes?.localRateLimitKind &&
+      writes.localRateLimitedUntil > Date.now()
+    ) {
+      this.recordWait(
+        now,
+        "client",
+        writes.localRateLimitKind,
+        writes.localRateLimitedUntil - Date.now(),
+        "user",
+      );
+    }
     strokes.add(this);
+  }
+
+  /** @param {number} now */
+  elapsedWait(now) {
+    return (
+      this.waitMs + Math.max(0, Math.min(now, this.waitEnd) - this.waitStart)
+    );
+  }
+
+  /** @param {number} now @param {string} source @param {string} kind
+   * @param {number} duration @param {string} scope */
+  recordWait(now, source, kind, duration, scope) {
+    this.waitMs = this.elapsedWait(now);
+    this.waitStart = now;
+    this.waitEnd = now + duration;
+    this.rateLimitSource = source;
+    this.rateLimitKind = kind;
+    this.rateLimitScope = scope;
   }
 
   /** @param {PointerEvent} event */
@@ -346,7 +410,10 @@ class DrawingPerformance {
       movingDurationMs: this.moving,
       strokeDurationMs: this.end - this.start,
       renderFallbackCount: this.fallbacks,
-      terminationReason: this.reason,
+      terminationReason:
+        this.reason === "disconnect" && this.rateLimitSource === "server"
+          ? "rate-limit"
+          : this.reason,
       ...(this.pointIntervalMs === undefined
         ? {}
         : { pointIntervalMs: this.pointIntervalMs }),
@@ -361,9 +428,14 @@ class DrawingPerformance {
         detail: {
           drawing: {
             ...summary,
+            rateLimitWaitMs: this.elapsedWait(this.end),
+            rateLimitSource: this.rateLimitSource,
+            rateLimitKind: this.rateLimitKind,
+            rateLimitScope: this.rateLimitScope,
             over100ms: Number(summary.maxFeedbackWaitMs > 100),
             ...(app
               ? {
+                  userGroup: groupNames[groupForUser(app.access.boardState)],
                   boardItemCount: app.dom.drawingArea?.childElementCount,
                   zoom: app.viewportState.controller.getScale(),
                   connectedUserCount: app.presence.users.size,

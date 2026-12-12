@@ -5,6 +5,7 @@ import {
   buildSocketParams,
   normalizeSocketIOExtraHeaders,
 } from "./board_transport.js";
+import { recordRateLimit } from "./drawing_performance.js";
 import { getModerationRule } from "./moderation_rules.js";
 import { ModerationDisconnectSources, SocketEvents } from "./socket_events.js";
 
@@ -497,6 +498,7 @@ export class ConnectionModule {
       );
       on(SocketEvents.RATE_LIMITED, function onRateLimited(payload) {
         const retryAfterMs = Math.max(0, Number(payload.retryAfterMs) || 0);
+        recordRateLimit("server", payload.kind, retryAfterMs, payload.scope);
         Tools.writes.serverRateLimitedUntil = Date.now() + retryAfterMs;
         Tools.writes.deferBufferedWritesUntil(
           Tools.writes.serverRateLimitedUntil,

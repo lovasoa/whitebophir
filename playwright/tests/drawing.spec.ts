@@ -476,7 +476,7 @@ test.describe("drawing and persistence", () => {
       await boardPage.setSocketHeaders({ "X-Forwarded-For": "198.51.100.10" });
       await peerBoard.setSocketHeaders({ "X-Forwarded-For": "198.51.100.11" });
       await Promise.all([
-        boardPage.gotoBoard(boardName, { token: TOKENS.globalModerator }),
+        boardPage.gotoBoard(boardName, { token: TOKENS.globalEditor }),
         peerBoard.gotoBoard(boardName, { token: TOKENS.globalModerator }),
       ]);
       await Promise.all([

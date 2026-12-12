@@ -1,4 +1,5 @@
 import path from "node:path";
+import { LIMITS } from "../client-data/js/message_limits.js";
 
 import {
   parseBasePathEnv,
@@ -75,30 +76,39 @@ export const SEQ_REPLAY_RETENTION_MS = parseIntegerEnv(
 export const MAX_ITEM_COUNT = parseIntegerEnv("WBO_MAX_ITEM_COUNT", 32768);
 
 /** Hard cap on child payload entries inside one message or stored item. */
-export const MAX_CHILDREN = parseIntegerEnv("WBO_MAX_CHILDREN", 500);
+export const MAX_CHILDREN = parseIntegerEnv(
+  "WBO_MAX_CHILDREN",
+  LIMITS.DEFAULT_MAX_CHILDREN,
+);
 
 /** Maximum absolute board coordinate accepted by the server. */
 export const MAX_BOARD_SIZE = parseIntegerEnv("WBO_MAX_BOARD_SIZE", 655360);
 
-/** Per-IP general write rate limits. Example: `*:250/5s anonymous:125/5s`. */
-export const GENERAL_RATE_LIMITS = parseRateLimitProfileEnv(
-  "WBO_MAX_EMIT_COUNT",
-  "*:250/5s",
+/** Aggregate IP ceiling in units of the base user allowance. */
+export const RATE_LIMIT_IP_MULTIPLIER = Math.max(
+  1,
+  parseIntegerEnv("WBO_RATE_LIMIT_IP_MULTIPLIER", 32),
 );
 
-/** Per-IP constructive write rate limits. Example: `*:40/10s anonymous:20/10s`. */
+/** Per-user general write rate limits, with room for stroke starts and releases. */
+export const GENERAL_RATE_LIMITS = parseRateLimitProfileEnv(
+  "WBO_MAX_EMIT_COUNT",
+  "*:300/5s",
+);
+
+/** Per-user constructive write rate limits. Example: `*:40/10s anonymous:20/10s`. */
 export const CONSTRUCTIVE_ACTION_RATE_LIMITS = parseRateLimitProfileEnv(
   "WBO_MAX_CONSTRUCTIVE_ACTIONS_PER_IP",
   "*:40/10s anonymous:20/10s",
 );
 
-/** Per-IP destructive write rate limits. Example: `*:190/60s anonymous:95/60s`. */
+/** Per-user destructive write rate limits. Example: `*:190/60s anonymous:95/60s`. */
 export const DESTRUCTIVE_ACTION_RATE_LIMITS = parseRateLimitProfileEnv(
   "WBO_MAX_DESTRUCTIVE_ACTIONS_PER_IP",
   "*:190/60s anonymous:95/60s",
 );
 
-/** Per-IP text creation rate limits. Example: `*:2/1s anonymous:30/60s`. */
+/** Per-user text creation rate limits. Example: `*:2/1s anonymous:30/60s`. */
 export const TEXT_CREATION_RATE_LIMITS = parseRateLimitProfileEnv(
   "WBO_MAX_TEXT_CREATIONS_PER_IP",
   "*:2/1s anonymous:30/60s",

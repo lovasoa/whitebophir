@@ -1,6 +1,11 @@
 import { TOOL_CODE_BY_ID } from "../tools/manifest.js";
 import { getMutationType, MutationType } from "./message_tool_metadata.js";
 
+export const CURSOR_INTERVAL_MS = 40;
+export const CURSOR_LIMIT = {
+  limit: 1000 / CURSOR_INTERVAL_MS,
+  periodMs: 1000,
+};
 export const ANONYMOUS_BOARD_NAME = "anonymous";
 export const ANONYMOUS_RATE_LIMIT_DIVISOR = 2;
 export const RATE_LIMIT_KINDS = [

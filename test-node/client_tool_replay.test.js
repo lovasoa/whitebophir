@@ -479,12 +479,6 @@ function createHarness() {
     sentMessages: [],
     config: {
       serverConfig: {
-        RATE_LIMITS: {
-          general: {
-            limit: 10,
-            periodMs: 1000,
-          },
-        },
         AUTO_FINGER_WHITEOUT: false,
         BLOCKED_SELECTION_BUTTONS: [],
       },
@@ -511,14 +505,6 @@ function createHarness() {
         Math.round(Number(value) || 0),
       pageCoordinateToBoard: (/** @type {unknown} */ value) =>
         Math.round(Number(value) || 0),
-    },
-    rateLimits: {
-      getEffectiveRateLimit: (/** @type {string} */ kind) => {
-        const definition =
-          globalAny.Tools.config.serverConfig.RATE_LIMITS[kind];
-        if (!definition) throw new Error(`Missing rate limit for ${kind}`);
-        return definition;
-      },
     },
     viewportState: {
       scale: 1,
@@ -825,12 +811,6 @@ function createInputTools(overrides = {}) {
     writes: /** @type {ToolRuntimeModules["writes"] | undefined} */ (undefined),
     config: {
       serverConfig: {
-        RATE_LIMITS: {
-          general: {
-            limit: 10,
-            periodMs: 1000,
-          },
-        },
         AUTO_FINGER_WHITEOUT: false,
       },
     },
@@ -860,18 +840,6 @@ function createInputTools(overrides = {}) {
     coordinates: {
       toBoardCoordinate: (/** @type {number} */ value) => Math.round(value),
       pageCoordinateToBoard: (/** @type {number} */ value) => Math.round(value),
-    },
-    rateLimits: {
-      getEffectiveRateLimit: (/** @type {string} */ kind) => {
-        const definition = {
-          general: {
-            limit: 10,
-            periodMs: 1000,
-          },
-        }[kind];
-        if (!definition) throw new Error(`Missing rate limit for ${kind}`);
-        return definition;
-      },
     },
     toolRegistry: {
       current: null,
@@ -1016,7 +984,6 @@ function createInputToolRuntime(tools) {
       token: null,
     },
     preferences: tools.preferences,
-    rateLimits: tools.rateLimits,
     toolRegistry: tools.toolRegistry,
     interaction: tools.interaction,
     connection: tools.connection,
@@ -1046,7 +1013,6 @@ function createHarnessToolRuntime(app) {
     writes: app.writes,
     identity: app.identity,
     preferences: app.preferences,
-    rateLimits: app.rateLimits,
     toolRegistry: app.toolRegistry,
     interaction: app.interaction,
     connection: app.connection,
@@ -1310,18 +1276,17 @@ test("Pencil input sends its initial and final point without DOM setup", () => {
   assert.equal(tools.sentMessages.length, 3);
 });
 
-test("Pencil renders trailing movement without waiting for release and cancels pending work", async () => {
+test("Pencil paces touch moves, paints the trailing point and cancels pending work", async () => {
   const harness = createHarness();
-  globalAny.Tools.config.serverConfig.RATE_LIMITS.general.limit = 50;
   const pencil = await harness.loadTool("pencil");
   const event = createToolEvent();
   globalAny.Tools.toolRegistry.current = pencil;
   harness.clock.now = 0;
   pencil.listeners.press(100, 100, event);
   harness.clock.now = 5;
-  pencil.listeners.move(150, 150, event);
+  pencil.listeners.move(150, 150, event, true);
   harness.clock.now = 10;
-  pencil.listeners.move(200, 200, event);
+  pencil.listeners.move(200, 200, event, true);
   assert.equal(globalAny.Tools.sentMessages.length, 2);
 
   harness.time.advanceTime(16);
@@ -1620,12 +1585,6 @@ test("Pencil input logic stops at the configured child limit", () => {
   const tools = createInputTools({
     config: {
       serverConfig: {
-        RATE_LIMITS: {
-          general: {
-            limit: 10,
-            periodMs: 1000,
-          },
-        },
         AUTO_FINGER_WHITEOUT: false,
         MAX_CHILDREN: 2,
       },
