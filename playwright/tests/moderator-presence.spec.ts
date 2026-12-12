@@ -272,6 +272,23 @@ test("old timer presence opens editing and departure cancels an interrupted move
     const oldTimerBoard = createBoardPage(await oldTimer.newPage(), server);
     await oldTimerBoard.gotoBoard("moderated");
     await boardPage.waitForBoardWritable();
+    await oldTimerBoard.connectedUsersToggle.click();
+    const self = oldTimerBoard.connectedUsersPanel.locator(
+      ".connected-user-row-self",
+    );
+    await expect(self.locator(".connected-user-reputation")).toHaveText("🌷");
+    await self.locator(".nickname-trigger").click();
+    const nickname = self.locator("input");
+    const badge = await self
+      .locator(".connected-user-reputation")
+      .boundingBox();
+    const field = await nickname.boundingBox();
+    expect(badge && field && badge.y + badge.height > field.y).toBe(true);
+    await nickname.fill("willow");
+    await nickname.press("Enter");
+    await expect(self.locator(".nickname-trigger")).toHaveText("@willow");
+    await expect(self.locator(".connected-user-reputation")).toHaveText("🌷");
+    await oldTimerBoard.connectedUsersToggle.click();
     const coveredShell = await page.request.get(
       `${server.serverUrl}/boards/moderated`,
     );

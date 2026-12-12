@@ -1,4 +1,5 @@
 import * as socketIO from "socket.io";
+import { normalizeNickname } from "../../client-data/js/nickname.js";
 import { SocketEvents } from "../../client-data/js/socket_events.js";
 import { requiresModerationCoverage } from "../auth/board_capabilities.mjs";
 import { BoardData } from "../board/data.mjs";
@@ -37,6 +38,7 @@ import {
   emitUserJoinedToBoard,
   emitUserUpdatedToBoard,
   ensureBoardUser,
+  findBoardUsersBySecret,
   getBoardUserMap,
   nextModeratorExpiry,
   removeBoardUser,
@@ -639,6 +641,7 @@ async function bootstrapSocketBoard(socket, replay, config, moderation) {
           resolveClientIp,
           boardState,
         );
+        user.nickname = moderation.getNickname(user.userSecret, Date.now());
         if (!wasJoined) {
           connectedUsersTotal += 1;
           updateConnectedUsersGauge();
@@ -646,7 +649,7 @@ async function bootstrapSocketBoard(socket, replay, config, moderation) {
         emitBoardUsersToSocket(socket, boardName);
         emitUserJoinedToBoard(socket, boardName, user);
         tracing.setActiveSpanAttributes({
-          "user.name": user.name,
+          "user.name": user.generatedName,
           "wbo.board.users": board.users.size,
           "wbo.board.result": "success",
           "wbo.socket.replay.count": replayCount,
@@ -654,7 +657,7 @@ async function bootstrapSocketBoard(socket, replay, config, moderation) {
         logger.info("board.joined", {
           board: boardName,
           socket: socket.id,
-          "user.name": user.name,
+          "user.name": user.generatedName,
           "client.address": user.ip,
           users: board.users.size,
           "wbo.socket.replay.count": replayCount,
@@ -748,6 +751,56 @@ async function handleSocketConnection(socket, config, moderation) {
     refreshBoardAccess(board, config, moderation, { moderationChanged: true });
     emitBoardBans(board, config, moderation);
   }
+
+  onSocketEvent(
+    socket,
+    SocketEvents.SET_NICKNAME,
+    (/** @type {unknown} */ payload, /** @type {unknown} */ ack) => {
+      if (typeof ack !== "function") return;
+      const user = getBoardUserMap(boardName).get(socket.id);
+      if (
+        !user?.userSecret ||
+        !boardPermissionsForSocket(
+          config,
+          boardName,
+          socket,
+          moderation,
+        ).canOpen()
+      ) {
+        ack({ ok: false, reason: "unavailable" });
+        return;
+      }
+      const nickname = normalizeNickname(
+        payload && typeof payload === "object" && "nickname" in payload
+          ? payload.nickname
+          : undefined,
+      );
+      if (nickname === undefined) {
+        ack({ ok: false, reason: "invalid" });
+        return;
+      }
+      let result;
+      try {
+        result = moderation.setNickname(user.userSecret, nickname, Date.now());
+      } catch (error) {
+        logger.error("nickname.save_failed", { error });
+        ack({ ok: false, reason: "unavailable" });
+        return;
+      }
+      if (result === "rate_limited" || result === "taken") {
+        ack({ ok: false, reason: result });
+        return;
+      }
+      if (result === "changed") {
+        for (const match of findBoardUsersBySecret(user.userSecret)) {
+          match.user.nickname = nickname;
+          const peer = activeSockets.get(match.user.socketId);
+          if (peer) emitUserUpdatedToBoard(peer, match.boardName, match.user);
+        }
+      }
+      ack({ ok: true });
+    },
+  );
 
   // The browser only reports transitions. It need not run a timer while hidden.
   let hiddenTabTimer =

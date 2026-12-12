@@ -979,8 +979,8 @@ select {
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr) 49px;
   align-items: center;
-  gap: 7px;
-  min-height: 34px;
+  column-gap: 7px;
+  grid-template-rows: minmax(34px, auto);
   padding: 5px 7px;
   border-top: 1px solid #edf0f3;
   cursor: default;
@@ -992,9 +992,6 @@ select {
 }
 
 .connected-user-name {
-  display: flex;
-  align-items: baseline;
-  min-width: 0;
   color: #111827;
   font-size: 12px;
   font-weight: 400;
@@ -1002,10 +999,79 @@ select {
 }
 
 .connected-user-name-text {
-  min-width: 0;
+  display: flex;
+  align-items: center;
+  white-space: pre;
+}
+
+.connected-user-label,
+.nickname-trigger {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.connected-user-row-renamable {
+  grid-template-columns: 36px minmax(0, 1fr);
+}
+
+.connected-user-row-renamable .connected-user-actions {
+  display: none;
+}
+
+.connected-user-row-renamable .connected-user-label,
+.nickname-editor {
+  display: contents;
+}
+
+.nickname-editor :is(button, input) {
+  border: 0;
+  border-radius: 2px;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: inherit;
+  outline-offset: 1px;
+}
+
+.nickname-editor button {
+  cursor: pointer;
+}
+
+.nickname-trigger:hover,
+.nickname-editor input {
+  outline: 1px solid var(--board-control-border);
+}
+
+.nickname-editor :focus-visible {
+  outline: 1px solid currentColor;
+}
+
+.nickname-editor input {
+  height: 1lh;
+  flex: 1;
+  min-width: 0;
+  background: #fff;
+}
+
+.nickname-save {
+  margin-inline-start: 6px;
+}
+
+.nickname-save:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.nickname-feedback:empty {
+  display: none;
+}
+
+.nickname-feedback {
+  grid-column: 2;
+  margin-top: 3px;
+  color: #98442f;
+  font-size: 11px;
 }
 
 .connected-user-row-self {
@@ -1024,16 +1090,8 @@ select {
   font-style: italic;
 }
 
-.connected-user-main {
-  display: flex;
-  align-items: flex-start;
-  min-width: 0;
-}
-
 .connected-user-main-link {
   display: block;
-  flex: 1 1 auto;
-  min-width: 0;
   color: inherit;
   text-decoration: none;
   outline: none;
@@ -1046,6 +1104,7 @@ select {
 }
 
 .connected-user-meta {
+  display: block;
   margin-top: 1px;
   color: #6b7280;
   font-size: 10px;

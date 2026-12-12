@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 
 export const USER_SECRET_COOKIE_NAME = "wbo-user-secret-v1";
-const USER_SECRET_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
+export const USER_SECRET_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 const USER_SECRET_PATTERN = /^[0-9a-f]{32}$/i;
 
 /**

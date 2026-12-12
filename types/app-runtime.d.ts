@@ -340,6 +340,9 @@ export type ConnectedUser = {
   socketId: string;
   userId: string;
   name: string;
+  networkWord?: string;
+  nickname?: string | null;
+  nicknameEditable?: boolean;
   color: string;
   size: number;
   lastTool: string;
@@ -459,6 +462,12 @@ export type ClientSocketOutgoingEventArgs = {
 };
 
 export type AppSocket = {
+  timeout(ms: number): {
+    emitWithAck(
+      event: typeof SocketEvents.SET_NICKNAME,
+      payload: { nickname: string | null },
+    ): Promise<{ ok: true } | { ok: false; reason: string }>;
+  };
   id?: string;
   connected?: boolean;
   on: {
