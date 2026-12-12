@@ -164,7 +164,7 @@ test("opt-in User Timing exposes drawing context and bounds retained history", a
     rateLimitSource: "none",
     rateLimitKind: "none",
     rateLimitWaitMs: 0,
-    pointIntervalMs: 20,
+    pointIntervalMs: 16,
     strokeStartTimeMs: result.start,
     strokeDurationMs: result.duration,
   });
@@ -666,6 +666,36 @@ for (const tool of ["pencil", "straight-line"]) {
   });
 }
 
+test("a pen that dispatches mouse events keeps the faster pencil interval", async ({
+  page,
+  boardPage,
+}) => {
+  const name = "feedback-pen";
+  await collectDrawingMeasures(page, name);
+  await boardPage.gotoBoard(name);
+  await boardPage.waitForBoardWritable();
+  await boardPage.selectTool("pencil");
+  const cdp = await page.context().newCDPSession(page);
+  for (const type of ["mousePressed", "mouseMoved", "mouseReleased"] as const) {
+    await cdp.send("Input.dispatchMouseEvent", {
+      type,
+      pointerType: "pen",
+      button: "left",
+      buttons: type === "mouseReleased" ? 0 : 1,
+      x: type === "mousePressed" ? 350 : 500,
+      y: 240,
+      clickCount: 1,
+    });
+  }
+  await expect
+    .poll(() => page.evaluate(() => window.drawingMeasures[0]?.detail.drawing))
+    .toMatchObject({
+      inputType: "pen",
+      pointIntervalMs: 8,
+      terminationReason: "release",
+    });
+});
+
 test("touch cancellation publishes the measured portion and deletes the stroke", async ({
   page,
   boardPage,
@@ -711,9 +741,11 @@ test("touch cancellation publishes the measured portion and deletes the stroke",
   await expect
     .poll(() => page.evaluate(() => window.drawingSummaries.length))
     .toBe(1);
-  expect(
-    await page.evaluate(() => window.drawingSummaries[0]?.terminationReason),
-  ).toBe("cancel");
+  expect(await page.evaluate(() => window.drawingSummaries[0])).toMatchObject({
+    terminationReason: "cancel",
+    inputType: "touch",
+    pointIntervalMs: 8,
+  });
   await expect(page.locator("#drawingArea path")).toHaveCount(0);
   await expect
     .poll(() => page.evaluate(() => window.WBOApp.writes.bufferedWrites.length))

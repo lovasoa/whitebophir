@@ -24,6 +24,7 @@
  * @licend
  */
 
+import { drawingPointerFor } from "../../js/drawing_pointer.js";
 import { beginDrawingPerformance } from "../../js/drawing_performance.js";
 import { logFrontendEvent } from "../../js/frontend_logging.js";
 import { LIMITS } from "../../js/message_common.js";
@@ -301,7 +302,7 @@ function createInitialState(ctx) {
       Number(serverConfig.MAX_CHILDREN) > 0
         ? Number(serverConfig.MAX_CHILDREN)
         : defaultMaxPencilChildren,
-    minPencilIntervalMs: 20,
+    minPencilIntervalMs: 16,
     hasUsedStylus: false,
     curLineId: "",
     lastTime: performance.now(),
@@ -417,7 +418,7 @@ export function createPencilMoveEffect(state, x, y, now, force = false) {
     state.curLineId === "" ||
     (state.hasSentPoint &&
       ((x === state.lastPointX && y === state.lastPointY) ||
-        (!force && now - state.lastTime <= state.minPencilIntervalMs)))
+        (!force && now - state.lastTime < state.minPencilIntervalMs)))
   ) {
     return {
       appendMessage: null,
@@ -947,6 +948,8 @@ export function press(state, x, y, evt) {
     handleAutoWhiteOut(state, evt);
   }
   state.measurement?.finish("replaced", true);
+  const { type } = drawingPointerFor(evt);
+  state.minPencilIntervalMs = type === "touch" || type === "pen" ? 8 : 16;
   state.measurement = beginDrawingPerformance(
     toolId,
     evt,

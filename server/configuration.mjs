@@ -93,7 +93,7 @@ export const RATE_LIMIT_IP_MULTIPLIER = Math.max(
 /** Per-user general write rate limits, with room for stroke starts and releases. */
 export const GENERAL_RATE_LIMITS = parseRateLimitProfileEnv(
   "WBO_MAX_EMIT_COUNT",
-  "*:300/5s",
+  "*:700/5s",
 );
 
 /** Per-user constructive write rate limits. Example: `*:40/10s anonymous:20/10s`. */

@@ -2,6 +2,7 @@
  * Opt-in, vendor-neutral ink feedback timing. Times are rendering opportunities,
  * not measurements of physical display latency. No input points are retained.
  */
+import { drawingPointerFor } from "./drawing_pointer.js";
 import { groupForUser, UserGroup } from "./moderation_groups.js";
 import {
   measurePerformance,
@@ -17,50 +18,31 @@ const strokes = new Set(/** @type {DrawingPerformance[]} */ ([]));
 const jobs = new Map(/** @type {[number, DrawingPerformance][]} */ ([]));
 let nextJob = 0;
 let channel = /** @type {MessageChannel | null} */ (null);
-let pointerType = "mouse",
-  pointerId = -1,
-  pointerTime = -Infinity;
 
-/** @param {PointerEvent} event */
-function pointerDown(event) {
-  pointerType = event.pointerType;
-  pointerId = event.pointerId;
-  pointerTime = event.timeStamp;
-}
 function hidden() {
   if (document.visibilityState === "hidden") {
     for (const stroke of strokes) stroke.finish("hidden", true);
   }
 }
 
-function observeInput() {
-  document.addEventListener("pointerdown", pointerDown, {
-    passive: true,
-    capture: true,
-  });
+if (performanceMetricsEnabled())
   document.addEventListener("visibilitychange", hidden);
-}
-
-// Installed before the first gesture so native User Timing collection retains
-// the pointer type even when there is no direct subscriber.
-if (performanceMetricsEnabled()) observeInput();
 
 /** Collection is opt-in through User Timing or a direct subscriber.
  * @param {DrawingPerformanceListener} listener
  */
 export function observeDrawingPerformance(listener) {
   listeners.add(listener);
-  if (listeners.size === 1) observeInput();
+  if (listeners.size === 1)
+    document.addEventListener("visibilitychange", hidden);
   return () => {
     listeners.delete(listener);
     if (listeners.size || performanceMetricsEnabled()) return;
-    document.removeEventListener("pointerdown", pointerDown, true);
     document.removeEventListener("visibilitychange", hidden);
     for (const stroke of strokes) stroke.dispose();
     channel?.port1.close();
     channel?.port2.close();
     channel = null;
-    pointerTime = -Infinity;
   };
 }
 
@@ -123,14 +105,9 @@ class DrawingPerformance {
     this.start = Math.min(event.timeStamp, now);
     this.inputDelay = now - this.start;
     this.end = this.start;
-    this.inputType =
-      Math.abs(event.timeStamp - pointerTime) < 50
-        ? pointerType
-        : "touches" in event
-          ? "touch"
-          : "mouse";
-    this.pointerId =
-      Math.abs(event.timeStamp - pointerTime) < 50 ? pointerId : -1;
+    const pointer = drawingPointerFor(event);
+    this.inputType = pointer.type;
+    this.pointerId = pointer.id;
     this.inputTiming = "event";
     this.x = x;
     this.y = y;

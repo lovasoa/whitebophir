@@ -1252,7 +1252,6 @@ test("Pencil input sends its initial and final point without DOM setup", () => {
     ),
   );
   state.lastTime = 0;
-  state.minPencilIntervalMs = 70;
   const event = createToolEvent();
 
   PencilTool.press(state, 100, 100, event);
@@ -1279,17 +1278,17 @@ test("Pencil input sends its initial and final point without DOM setup", () => {
 test("Pencil paces touch moves, paints the trailing point and cancels pending work", async () => {
   const harness = createHarness();
   const pencil = await harness.loadTool("pencil");
-  const event = createToolEvent();
+  const event = createToolEvent(null, { touches: [] });
   globalAny.Tools.toolRegistry.current = pencil;
   harness.clock.now = 0;
   pencil.listeners.press(100, 100, event);
   harness.clock.now = 5;
   pencil.listeners.move(150, 150, event, true);
-  harness.clock.now = 10;
+  harness.clock.now = 7;
   pencil.listeners.move(200, 200, event, true);
   assert.equal(globalAny.Tools.sentMessages.length, 2);
 
-  harness.time.advanceTime(16);
+  harness.time.advanceTime(7);
   harness.time.flushAsync();
   assert.equal(globalAny.Tools.sentMessages.length, 3);
   assert.equal(globalAny.Tools.sentMessages[2].data.x, 200);
@@ -1299,7 +1298,7 @@ test("Pencil paces touch moves, paints the trailing point and cancels pending wo
   );
   assert.equal(drawingAreaPaths().length, 0);
 
-  harness.clock.now = 30;
+  harness.clock.now = 16;
   pencil.listeners.move(250, 250, event);
   pencil.onSocketDisconnect();
   harness.time.advanceTime(1000);

@@ -65,8 +65,8 @@ test("configuration provides sane default rate-limit ordering", () => {
     config.DESTRUCTIVE_ACTION_RATE_LIMITS.overrides.anonymous?.limit,
     Math.floor(config.DESTRUCTIVE_ACTION_RATE_LIMITS.limit / 2),
   );
-  assert.ok(config.GENERAL_RATE_LIMITS.limit > 0);
-  assert.ok(config.GENERAL_RATE_LIMITS.periodMs > 0);
+  assert.equal(config.GENERAL_RATE_LIMITS.limit, 700);
+  assert.equal(config.GENERAL_RATE_LIMITS.periodMs, 5000);
   assert.deepEqual(config.TEXT_CREATION_RATE_LIMITS, {
     limit: 2,
     periodMs: 1_000,
