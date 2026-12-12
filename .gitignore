@@ -33,3 +33,4 @@ test-results/
 .profiles/
 
 server-data/*.svg
+server-data/state/wbo.sqlite
