@@ -126,6 +126,8 @@ class DrawingPerformance {
     this.waitingReceived = NaN;
     this.waitingGeometry = NaN;
     this.max = 0;
+    this.maxMoving = 0;
+    this.maxRelease = 0;
     this.maxSince = this.start;
     this.maxInputQueue = 0;
     this.maxBeforeGeometry = 0;
@@ -308,6 +310,10 @@ class DrawingPerformance {
     this.frame = 0;
     const now = performance.now();
     const wait = Math.max(0, now - this.waiting);
+    // A final rendering opportunity can also satisfy earlier queued input.
+    if (this.reason === "release")
+      this.maxRelease = Math.max(this.maxRelease, wait);
+    else this.maxMoving = Math.max(this.maxMoving, wait);
     if (wait > this.max) {
       this.max = wait;
       this.maxSince = this.waiting;
@@ -365,6 +371,8 @@ class DrawingPerformance {
       inputTiming: this.inputTiming,
       strokeStartTimeMs: performance.timeOrigin + this.start,
       maxFeedbackWaitMs: Math.max(this.max, this.unfinished),
+      maxMovingFeedbackWaitMs: Math.max(this.maxMoving, this.unfinished),
+      maxReleaseFeedbackWaitMs: this.maxRelease,
       // Epoch milliseconds locate the worst interval beside browser long tasks.
       maxFeedbackWaitStartTimeMs:
         performance.timeOrigin +

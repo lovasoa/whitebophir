@@ -1,7 +1,7 @@
-import { createBoardPage, expect, test } from "../fixtures/test";
-import type { DrawingPerformanceSummary } from "../../types/app-runtime";
 import { MutationType } from "../../client-data/js/mutation_type.js";
 import { TOOL_CODE_BY_ID } from "../../client-data/tools/tool-order.js";
+import type { DrawingPerformanceSummary } from "../../types/app-runtime";
+import { createBoardPage, expect, test } from "../fixtures/test";
 
 declare global {
   interface Window {
@@ -169,9 +169,25 @@ test("opt-in User Timing exposes drawing context and bounds retained history", a
     strokeDurationMs: result.duration,
   });
   expect(result.drawing.feedbackCount).toBeGreaterThan(0);
+  expect(result.drawing.maxFeedbackWaitMs).toBe(
+    Math.max(
+      result.drawing.maxMovingFeedbackWaitMs,
+      result.drawing.maxReleaseFeedbackWaitMs,
+    ),
+  );
   expect(result.drawing.over100ms).toBe(
     Number(result.drawing.maxFeedbackWaitMs > 100),
   );
+  const batch = await page.evaluate(() => {
+    window.WBOApp.toolRegistry.flushPendingDraws();
+    const [measure] = performance.getEntriesByName(
+      "wbo.ink_batch",
+      "measure",
+    ) as PerformanceMeasure[];
+    return { ...measure?.detail.inkBatch, duration: measure?.duration };
+  });
+  expect(batch.size).toBeGreaterThan(0);
+  expect(batch.commitMs).toBe(batch.duration);
   await server.waitForStoredBoard(
     server.dataPath,
     boardName,
@@ -300,13 +316,14 @@ test("collaborative drawing bounds rendering work per update", async ({
     },
   );
   await page.mouse.up();
-  const endpoints = await page.evaluate(() =>
-    Array.from({ length: 7 }, (_, i) => {
+  const endpoints = await page.evaluate(() => {
+    window.WBOApp.toolRegistry.flushPendingDraws();
+    return Array.from({ length: 7 }, (_, i) => {
       const line = document.querySelector<SVGPathElement>(`#remote-${i}`);
       if (!line) throw Error("Missing remote path");
       return line.getAttribute("d")?.trim().split(/\s+/).slice(-2).map(Number);
-    }),
-  );
+    });
+  });
   expect(endpoints).toEqual(
     Array.from({ length: 7 }, (_, i) => [673, 401 + i * 10]),
   );

@@ -238,6 +238,46 @@ test("release waits for final render; successive strokes and exceptions stay iso
     removeThrower();
   }));
 
+test("slow ink counts a stroke once, including feedback spanning release", () =>
+  harness((e) => {
+    document.documentElement.dataset.wboPerformance = "true";
+    const slow = /** @type {number[]} */ ([]);
+    Object.assign(performance, {
+      clearMeasures() {},
+      /** @param {string} name @param {PerformanceMeasureOptions} options */
+      measure(name, options) {
+        if (name === "wbo.drawing") slow.push(options.detail.drawing.over100ms);
+      },
+    });
+    for (const { moving, release } of [
+      { moving: 100, release: 100 },
+      { moving: 101, release: 20 },
+      { moving: 20, release: 101 },
+      { moving: 101, release: 101 },
+    ]) {
+      const start = slow.length * 500;
+      e.at(start);
+      const stroke = e.stroke();
+      for (const { x, offset, wait } of [
+        { x: 1, offset: 10, wait: moving },
+        { x: 2, offset: 210, wait: release },
+      ]) {
+        const time = start + offset;
+        e.at(time);
+        stroke.input(x, 0, time);
+        stroke.accept();
+        stroke.geometry();
+        if (x === 2) stroke.finish("release");
+        e.frame(time + 16);
+        e.message(time + wait);
+      }
+      const summary = e.summaries[e.summaries.length - 1];
+      assert.equal(summary?.maxMovingFeedbackWaitMs, moving);
+      assert.equal(summary?.maxReleaseFeedbackWaitMs, release);
+    }
+    assert.deepEqual(slow, [0, 1, 1, 1]);
+  }));
+
 test("unsubscription cancels work, and unsubscribed or stationary strokes do no work", () =>
   harness((e) => {
     const s = e.stroke();
