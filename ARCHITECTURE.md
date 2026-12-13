@@ -32,10 +32,10 @@ browser renders SVG and applies local edits optimistically.
    mutations receive sequences and are broadcast to synchronized clients,
    including the sender. Saves later fold state into a new SVG baseline.
 
-Cursors are ephemeral. Pencil batches local and remote ink on a bounded
-overlay until drawing pauses. Editing and rollback snapshots flush pending
-geometry first; replay still applies every message in order. Rendering policy
-belongs to tools, so it never delays mutation sequencing or acknowledgements.
+Capacity removals travel with the accepted mutation. Previews share a
+frame for measurements and painting. While Pencil covers the board,
+the drawing area commits paths and removals together on idle or before
+dependent reads. Sequencing and acknowledgements stay immediate.
 
 ## Why these choices
 

@@ -67,7 +67,7 @@ let boardInstanceSequence = 0;
 /** @typedef {{readonly: boolean}} BoardMetadata */
 /** @typedef {{ok: false, reason: string}} ValidationFailure */
 /** @typedef {{ok: true}} ValidationSuccess */
-/** @typedef {(ValidationSuccess | ValidationFailure) & {effects?: NormalizedMessageData[]}} BoardMutationResult */
+/** @typedef {(ValidationSuccess & {expired?: string[]}) | (ValidationFailure & {effects?: NormalizedMessageData[]})} BoardMutationResult */
 /** @typedef {import("../../types/app-runtime.d.ts").BoardMessage} BoardMessage */
 /** @typedef {import("../../types/app-runtime.d.ts").ToolOwnedChildMessage} ToolOwnedChildMessage */
 /** @typedef {import("../../types/app-runtime.d.ts").Transform} Transform */

@@ -195,6 +195,72 @@ test("opt-in User Timing exposes drawing context and bounds retained history", a
   );
 });
 
+test("expiry applies to the writer and replay without losing pending ink", async ({
+  boardPage,
+  page,
+}) => {
+  await boardPage.gotoBoard("expiry-rendering");
+  await boardPage.selectTool("pencil");
+  await boardPage.waitForBoardWritable();
+  const result = await page.evaluate(
+    async ({ pencil, create, batch }) => {
+      const app = window.WBOApp;
+      const replay = app.replay;
+      const area = app.dom.drawingArea;
+      const socket = app.connection.socket?.id;
+      if (!area || !socket) throw Error("Board unavailable");
+      const stroke = (id: string) => ({
+        tool: pencil,
+        type: create,
+        id,
+        color: "#123456",
+        size: 10,
+      });
+      const ids = () => Array.from(area.children, (node) => node.id);
+      await app.messages.messageForTool(stroke("old"));
+      app.toolRegistry.flushPendingDraws();
+      // The local path has already been drawn when its acknowledgement arrives.
+      await app.messages.messageForTool(stroke("local"));
+      const seq = replay.authoritativeSeq + 1;
+      await replay.processIncomingBroadcast({
+        seq,
+        acceptedAtMs: 1,
+        mutation: { ...stroke("local"), socket, expired: ["old"] },
+      });
+      const during = ids();
+      app.toolRegistry.flushPendingDraws();
+      const writer = ids();
+      await replay.processIncomingBroadcast({
+        type: batch,
+        fromSeq: seq,
+        seq: seq + 2,
+        _children: [
+          { ...stroke("first"), expired: ["local"] },
+          { ...stroke("last"), expired: ["first"] },
+        ],
+      });
+      app.toolRegistry.flushPendingDraws();
+      return {
+        during,
+        writer,
+        replayed: ids(),
+        advanced: replay.authoritativeSeq - seq,
+      };
+    },
+    {
+      pencil: TOOL_CODE_BY_ID.pencil,
+      create: MutationType.CREATE,
+      batch: MutationType.BATCH,
+    },
+  );
+  expect(result).toEqual({
+    during: ["old"],
+    writer: ["local"],
+    replayed: ["last"],
+    advanced: 2,
+  });
+});
+
 test("collaborative drawing bounds rendering work per update", async ({
   page,
   boardPage,

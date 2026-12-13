@@ -44,6 +44,7 @@ test("tool runtime keeps live interaction and access state", async () => {
     /** @type {import("../types/app-runtime").MountedAppToolsState} */ (
       /** @type {unknown} */ ({
         viewportState: { controller: {} },
+        toolRegistry: { drawing: {} },
         interaction,
         access: {
           get canEdit() {

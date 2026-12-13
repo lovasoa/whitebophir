@@ -263,8 +263,8 @@ function clearItems(board) {
  * @returns {BoardMutationResult}
  */
 function commitMutation(board) {
-  /** @type {import("../../types/server-runtime.d.ts").NormalizedMessageData[] | undefined} */
-  let effects;
+  /** @type {string[] | undefined} */
+  let expired;
   while (
     board.liveItemCount > board.maxItemCount &&
     board.trimPaintOrderIndex < board.paintOrder.length
@@ -272,10 +272,10 @@ function commitMutation(board) {
     const id = board.paintOrder[board.trimPaintOrderIndex++];
     if (id === undefined || !getCanonicalItem(board, id)) continue;
     removeCanonicalItem(board, id);
-    effects ??= [];
-    effects.push(eraserDeleteMutation(id));
+    expired ??= [];
+    expired.push(id);
   }
-  return effects ? { ok: true, effects } : { ok: true };
+  return expired ? { ok: true, expired } : { ok: true };
 }
 
 /**

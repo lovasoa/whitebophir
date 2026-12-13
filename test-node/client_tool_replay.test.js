@@ -1,3 +1,5 @@
+const { createPreviewQueue } = require("../client-data/js/preview_frame.js");
+const { DrawingArea } = require("../client-data/js/drawing_area.js");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
@@ -484,6 +486,11 @@ function createHarness() {
       },
     },
     toolRegistry: {
+      drawing: new DrawingArea(),
+      createPreview: createPreviewQueue(),
+      flushPendingDraws() {
+        this.drawing.flush();
+      },
       current: { secondary: { active: false } },
       change: (/** @type {string} */ toolName) => {
         globalAny.Tools.toolRegistry.current = tools[toolName];
@@ -970,6 +977,8 @@ function createUnavailableUiRuntime() {
 function createInputToolRuntime(tools) {
   return {
     board: createUnavailableBoardRuntime(),
+    drawing: new DrawingArea(),
+    createPreview: createPreviewQueue(),
     coordinates: tools.coordinates || createUnavailableCoordinateRuntime(),
     viewport: createUnavailableViewportRuntime(),
     writes: {
@@ -1008,6 +1017,8 @@ function createHarnessToolRuntime(app) {
   }
   return {
     board: app.dom,
+    drawing: app.toolRegistry.drawing,
+    createPreview: app.toolRegistry.createPreview,
     coordinates: app.coordinates,
     viewport: app.viewportState.controller,
     writes: app.writes,
@@ -1148,17 +1159,17 @@ test("Pencil defers active remote ink until an edit reads it and resets replayed
     id: "line-1",
     newid: "copy",
   };
-  pencilTool.onMessage(copy);
+  globalAny.Tools.toolRegistry.drawing.beforeMutation(copy);
   assert.equal(line.parentNode, globalAny.Tools.dom.drawingArea);
   assert.deepEqual(line.pathData, expectedTwoPointStroke());
 
   drawReplayStroke(pencilTool);
-  pencilTool.onMessage(copy);
+  globalAny.Tools.toolRegistry.drawing.beforeMutation(copy);
 
   assert.deepEqual(line.pathData, expectedTwoPointStroke());
   // A copy of another item must be inserted above earlier deferred ink.
   drawReplayStroke(pencilTool);
-  pencilTool.onMessage({
+  globalAny.Tools.toolRegistry.drawing.beforeMutation({
     tool: TOOL_CODE_BY_ID.hand,
     _children: [{ ...copy, id: "other" }],
   });
@@ -1322,6 +1333,29 @@ test("Pencil paces touch moves, paints the trailing point and cancels pending wo
   );
 });
 
+test("previews measure before writing, coalesce and cancel stale work", () => {
+  const { time } = createHarness();
+  const preview = createPreviewQueue();
+  const order = /** @type {string[]} */ ([]);
+  const a = preview({
+    measure: () => order.push("read A"),
+    paint: () => order.push("write A"),
+  });
+  const b = preview({
+    measure: () => order.push("read B"),
+    paint: () => order.push("write B"),
+  });
+  a.invalidate();
+  b.invalidate();
+  a.invalidate();
+  time.advanceTime(16);
+  assert.deepEqual(order, ["read A", "read B", "write A", "write B"]);
+  a.invalidate();
+  a.cancel();
+  time.advanceTime(16);
+  assert.equal(order.length, 4);
+});
+
 test("Pencil keeps up with a burst of touch strokes and preserves every endpoint at idle", async () => {
   const harness = createHarness();
   const pencil = await harness.loadTool("pencil");
@@ -1340,8 +1374,15 @@ test("Pencil keeps up with a burst of touch strokes and preserves every endpoint
       `missing ink at ${x}, ${y}`,
     );
   }
+  // Model an expiration during the burst. The stale element must be gone
+  // by the time the new paths enter the document.
+  const { dom, toolRegistry } = globalAny.Tools;
+  const old = dom.createSVGElement("rect");
+  old.id = "expired";
+  dom.drawingArea.appendChild(old);
   for (let y = 100; y < 166; y++) {
     pencil.listeners.press(100, y, event);
+    if (y === 100) toolRegistry.drawing.expire(dom, old.id, true);
     for (let x = 102; x <= 110; x += 2) {
       harness.time.advanceTime(8);
       pencil.listeners.move(x - 1, y, event, true);
@@ -1354,6 +1395,7 @@ test("Pencil keeps up with a burst of touch strokes and preserves every endpoint
     harness.time.advanceTime(16);
     expectFeedback(111, y);
   }
+  assert.equal(old.parentNode, null);
   // Cross the batch bound without an idle pause, then drain the tail.
   assert.ok(drawingAreaPaths().length > 0);
   harness.time.advanceTime(1000);
@@ -1492,6 +1534,7 @@ test("Cursor renders presence as a viewport-scaled HTML overlay", async () => {
     activeTool: "rectangle",
   });
 
+  harness.time.advanceTime(16);
   const ownCursor = harness.elementsById.get("cursor-me");
   assert.ok(ownCursor);
   assert.equal(ownCursor.getAttribute("class"), "opcursor-html");
@@ -2396,7 +2439,10 @@ test("large Hand replay completes transforms before the next message", async () 
   };
 
   const messages = new MessageModule(
-    /** @type {any} */ ({ mounted: { hand: handTool } }),
+    /** @type {any} */ ({
+      drawing: new DrawingArea(),
+      mounted: { hand: handTool },
+    }),
     globalAny.Tools.identity,
     { ensureBoardExtentForBounds: () => false },
   );

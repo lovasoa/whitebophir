@@ -24,6 +24,7 @@
  * @licend
  */
 
+import { VIEWPORT_LAYOUT_EVENT } from "../../js/board_viewport.js";
 import { createBoardHtmlOverlay } from "../../js/board_html_overlay.js";
 import { logFrontendEvent } from "../../js/frontend_logging.js";
 import {
@@ -64,7 +65,7 @@ function createInitialText() {
  * @param {HTMLInputElement} input
  */
 function createInitialState(ctx, input) {
-  return {
+  const state = {
     board: ctx.runtime.board,
     coordinates: ctx.runtime.coordinates,
     viewport: ctx.runtime.viewport,
@@ -82,10 +83,19 @@ function createInitialState(ctx, input) {
     }),
     curText: createInitialText(),
     active: false,
-    layoutFrame: /** @type {number | null} */ (null),
+    layout: /** @type {EditorLayout | null} */ (null),
+    editorPreview: ctx.runtime.createPreview({
+      measure() {
+        state.layout = measureEditor(state);
+      },
+      paint() {
+        if (state.layout) paintEditor(state, state.layout);
+      },
+    }),
     boundTextChangeHandler: /** @type {TextChangeHandler} */ (() => {}),
     boundBlur: () => {},
   };
+  return state;
 }
 
 const TEXT_INPUT_BORDER_PX = 1;
@@ -247,104 +257,69 @@ function expandedEditorClientRect(rect, fontSize) {
   };
 }
 
-/**
- * Builds a board-relative CSS layout rect for editing an existing SVG text
- * element. `getBoundingClientRect()` can force layout, so this helper must stay
- * confined to the one active text item and only be called from the coalesced
- * editor layout frame.
- *
- * @param {TextState} state
- * @returns {{left: number, top: number, width: number, height: number} | null}
- */
-function readSvgEditorLayoutRect(state) {
-  const textElement = getActiveTextElement(state);
-  if (!textElement) return null;
-  const rect = textElement.getBoundingClientRect();
-  const style = getComputedStyle(textElement);
-  if (rect.width <= 0 && rect.height <= 0) {
-    const layoutRect = readPendingEditorLayoutRect(state);
-    if (!layoutRect) return null;
-    applyEditorMetrics(state.input, {
-      fontSize: readSvgEditorFontSize(state, textElement, rect, style),
-      ...readTextFontMetrics(style),
-      caretColor:
-        style.getPropertyValue("fill") ||
-        textElement.getAttribute("fill") ||
-        state.curText.color ||
-        "#000",
-    });
-    return layoutRect;
-  }
-  const fontSize = readSvgEditorFontSize(state, textElement, rect, style);
-  applyEditorMetrics(state.input, {
-    fontSize,
-    ...readTextFontMetrics(style),
-    caretColor:
-      style.getPropertyValue("fill") ||
-      textElement.getAttribute("fill") ||
-      state.curText.color ||
-      "#000",
-  });
-  return state.viewport.clientRectToLayoutRect(
-    expandedEditorClientRect(rect, fontSize),
-  );
-}
+/** @typedef {{rect: {left: number, top: number, width: number, height: number}, metrics: EditorMetrics}} EditorLayout */
 
-/** @param {TextState} state */
-function syncSvgEditorLayout(state) {
-  state.editorOverlay.syncLayoutRect(() => readSvgEditorLayoutRect(state));
-}
-
-/**
- * Builds the initial board-relative CSS layout rect before there is measurable
- * SVG text, or after the edited SVG text has been emptied.
- *
+/** Measure only the active SVG text. Empty text uses the insertion point
+ * for placement but keeps the measured font when available.
  * @param {TextState} state
- * @returns {{left: number, top: number, width: number, height: number} | null}
+ * @returns {EditorLayout}
  */
-function readPendingEditorLayoutRect(state) {
-  if (!state.active) return null;
+function measureEditor(state) {
+  const element = getActiveTextElement(state);
+  const bounds = element?.getBoundingClientRect();
   const textRect = state.viewport.boardRectToLayoutRect({
     x: state.curText.x,
     y: state.curText.y - state.curText.size,
     width: 0,
     height: state.curText.size,
   });
-  const fontSize = Math.max(1, textRect.height);
-  applyEditorMetrics(state.input, {
-    fontSize,
-    fontFamily: "serif",
-    caretColor: state.curText.color || "#000",
-  });
-  return {
+  const height = Math.max(1, textRect.height);
+  const fallback = {
     left:
       textRect.left - TEXT_INPUT_HORIZONTAL_PADDING_PX - TEXT_INPUT_BORDER_PX,
     top: textRect.top - TEXT_INPUT_BORDER_PX,
     width: TEXT_INPUT_MIN_WIDTH_PX + TEXT_INPUT_EXTRA_WIDTH_PX,
-    height: fontSize + TEXT_INPUT_BORDER_PX * 2,
+    height: height + TEXT_INPUT_BORDER_PX * 2,
+  };
+  if (!element || !bounds)
+    return {
+      rect: fallback,
+      metrics: {
+        fontSize: height,
+        fontFamily: "serif",
+        caretColor: state.curText.color || "#000",
+      },
+    };
+  const style = getComputedStyle(element);
+  const fontSize = readSvgEditorFontSize(state, element, bounds, style);
+  return {
+    rect:
+      bounds.width > 0 && bounds.height > 0
+        ? state.viewport.clientRectToLayoutRect(
+            expandedEditorClientRect(bounds, fontSize),
+          )
+        : fallback,
+    metrics: {
+      fontSize,
+      ...readTextFontMetrics(style),
+      caretColor:
+        style.getPropertyValue("fill") ||
+        element.getAttribute("fill") ||
+        state.curText.color ||
+        "#000",
+    },
   };
 }
 
-/** @param {TextState} state */
-function syncPendingEditorLayout(state) {
-  state.editorOverlay.syncLayoutRect(() => readPendingEditorLayoutRect(state));
-}
-
-/** @param {TextState} state */
-function syncEditorLayoutNow(state) {
-  if (!state.active) return;
-  const textElement = getActiveTextElement(state);
-  if (textElement) syncSvgEditorLayout(state);
-  else syncPendingEditorLayout(state);
+/** @param {TextState} state @param {EditorLayout} layout */
+function paintEditor(state, layout) {
+  applyEditorMetrics(state.input, layout.metrics);
+  state.editorOverlay.syncLayoutRect(layout.rect);
 }
 
 /** @param {TextState} state */
 function scheduleEditorLayout(state) {
-  if (!state.active || state.layoutFrame !== null) return;
-  state.layoutFrame = window.requestAnimationFrame(() => {
-    state.layoutFrame = null;
-    syncEditorLayoutNow(state);
-  });
+  if (state.active) state.editorPreview.invalidate();
 }
 
 /** @param {TextState} state */
@@ -361,10 +336,11 @@ function stopEdit(state) {
   state.input.removeEventListener("keyup", state.boundTextChangeHandler);
   state.input.removeEventListener("blur", state.boundTextChangeHandler);
   state.input.removeEventListener("blur", state.boundBlur);
-  if (state.layoutFrame !== null) {
-    window.cancelAnimationFrame(state.layoutFrame);
-    state.layoutFrame = null;
-  }
+  state.board.board.removeEventListener(
+    VIEWPORT_LAYOUT_EVENT,
+    state.editorPreview.invalidate,
+  );
+  state.editorPreview.cancel();
   if (state.curText.timeout !== null) {
     clearTimeout(state.curText.timeout);
     state.curText.timeout = null;
@@ -385,7 +361,12 @@ function stopEdit(state) {
 function startEdit(state) {
   state.active = true;
   state.privacyWarning.update(state.input.value);
-  syncEditorLayoutNow(state);
+  // Focus requires the editor to be attached in the initiating gesture.
+  paintEditor(state, measureEditor(state));
+  state.board.board.addEventListener(
+    VIEWPORT_LAYOUT_EVENT,
+    state.editorPreview.invalidate,
+  );
   state.input.focus();
   state.input.addEventListener("input", state.boundTextChangeHandler);
   state.input.addEventListener("keyup", state.boundTextChangeHandler);

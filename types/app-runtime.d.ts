@@ -47,6 +47,8 @@ export type BoardCapabilities = {
 type ModerationGroup = import("../client-data/js/moderation_groups.js").Group;
 
 export type MessageMetadata = {
+  /** Server-only capacity removals, applied after this mutation. */
+  expired?: string[];
   seq?: number;
   socket?: string;
   userId?: string;
@@ -822,6 +824,11 @@ export type AppCoordinateModule = Pick<
 
 /** Dependencies available to drawing tools, shared with the application owners. */
 export type ToolRuntimeModules = {
+  createPreview: AppToolRegistryModule["createPreview"];
+  drawing: Pick<
+    AppToolRegistryModule["drawing"],
+    "path" | "stagePath" | "pathChanged" | "setDrawing"
+  >;
   board: AttachedBoardDomModule & BoardDomActions;
   coordinates: AppCoordinateModule;
   viewport: ViewportController;

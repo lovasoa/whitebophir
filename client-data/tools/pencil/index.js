@@ -32,16 +32,12 @@ import {
   getMutationType,
   MutationType,
 } from "../../js/message_tool_metadata.js";
-import { collectOptimisticDependencyIds } from "../../js/optimistic_mutation.js";
-import {
-  measurePerformance,
-  performanceMetricsEnabled,
-} from "../../js/performance_metrics.js";
+import { PencilPreview } from "./pencil_preview.js";
 import { TOOL_CODE_BY_ID } from "../tool-order.js";
 import { readPencilPath, writePencilPath } from "./pencil_geometry.js";
 import { wboPencilPoint } from "./wbo_pencil_point.js";
 
-/** @import { BoardMessage, ToolBootContext, ToolRuntimeModules } from "../../../types/app-runtime" */
+/** @import { BoardMessage, ToolBootContext } from "../../../types/app-runtime" */
 /** @typedef {Omit<ReturnType<typeof createLineMessage>, "opacity"> & {opacity?: number}} PencilCreateMessage */
 /** @typedef {ReturnType<typeof createPointMessage>} PencilAppendMessage */
 /** @typedef {PencilCreateMessage | PencilAppendMessage} PencilMessage */
@@ -74,214 +70,12 @@ const toolId = "pencil";
 const toolCode = TOOL_CODE_BY_ID[toolId];
 
 export const serverRenderedElementSelector = "path";
-const LIVE_OVERLAY_CLASS = "wbo-pencil-live-overlay";
-const LIVE_OVERLAY_ACTIVE_CLASS = "wbo-pencil-live-overlay-active";
-const LIVE_PATH_CLASS = "wbo-pencil-live-path";
-// A pause ends a burst even without a remote stroke-end message. Bound the
-// overlay when collaborators keep drawing without pauses.
-const INK_IDLE_MS = 350;
-const MAX_PENDING_PATHS = 64;
 /** @typedef {import("./pencil_geometry.js").PencilPathSegment} PencilPathSegment */
 /** @typedef {PencilPathSegment[]} PencilPathData */
-/** @typedef {{line: SVGPathElement, overlay: SVGPathElement, visibility: string, dirty: boolean, detached: boolean}} PendingInk */
 /** @typedef {{name: string, icon: string, active: boolean, switch?: () => void}} PencilSecondary */
 /** @typedef {ReturnType<typeof createInitialState>} PencilState */
 /** @typedef {{lineId: string, createMessage: PencilCreateMessage}} PencilPressEffect */
 /** @typedef {{appendMessage: PencilAppendMessage | null, stopBefore: boolean, stopAfter: boolean, nextLastTime: number, nextHasSentPoint: boolean, nextChildCount: number}} PencilMoveEffect */
-
-/**
- * Renders the in-progress local pencil stroke outside `#drawingArea`.
- *
- * The dense board SVG is expensive to restyle, paint, and commit while a user
- * is drawing. This overlay is the only DOM that should receive per-point
- * updates for active local strokes; the canonical board path is written once
- * when pending strokes are flushed.
- */
-class PencilLiveOverlay {
-  /**
-   * @param {ToolRuntimeModules["board"]} board
-   * @param {ToolRuntimeModules["viewport"]} viewport
-   */
-  constructor(board, viewport) {
-    this.board = board;
-    this.viewport = viewport;
-    this.overlay = /** @type {SVGSVGElement | null} */ (null);
-    this.path = /** @type {SVGPathElement | null} */ (null);
-    this.pathData = /** @type {PencilPathData | null} */ (null);
-    this.lineData = /** @type {PencilLineData | null} */ (null);
-    this.animationFrame = 0;
-    this.active = false;
-    this.measurement =
-      /** @type {ReturnType<typeof beginDrawingPerformance>} */ (null);
-    this.refreshGeometry = () => this.syncGeometry();
-  }
-
-  /** Lazily creates the overlay SVG used for active local stroke feedback. */
-  ensureOverlay() {
-    if (this.overlay && this.path) return;
-    const namespace = this.board.svg.namespaceURI;
-    const overlay = /** @type {SVGSVGElement} */ (
-      document.createElementNS(namespace, "svg")
-    );
-    overlay.setAttribute("class", LIVE_OVERLAY_CLASS);
-    overlay.setAttribute("aria-hidden", "true");
-    const path = /** @type {SVGPathElement} */ (
-      document.createElementNS(namespace, "path")
-    );
-    path.setAttribute("class", LIVE_PATH_CLASS);
-    overlay.appendChild(path);
-    this.board.board.appendChild(overlay);
-    this.overlay = overlay;
-    this.path = path;
-  }
-
-  /**
-   * Enables the overlay as Pencil's input surface while the tool is selected.
-   *
-   * The SVG uses `pointer-events: bounding-box` in CSS so empty board space
-   * targets this small overlay instead of forcing hit-testing through the dense
-   * persisted SVG. Events still bubble to `#board`, where tools already listen.
-   */
-  activate() {
-    this.ensureOverlay();
-    const wasActive = this.active;
-    this.active = true;
-    this.overlay?.classList.add(LIVE_OVERLAY_ACTIVE_CLASS);
-    this.syncGeometry();
-    if (!wasActive) {
-      window.addEventListener("resize", this.refreshGeometry, {
-        passive: true,
-      });
-    }
-  }
-
-  /** Disables Pencil's input surface when another tool owns the board. */
-  deactivate() {
-    this.clear();
-    this.active = false;
-    this.overlay?.classList.remove(LIVE_OVERLAY_ACTIVE_CLASS);
-    window.removeEventListener("resize", this.refreshGeometry);
-  }
-
-  /**
-   * Keeps the overlay sized like the board without doing that work on the first
-   * stroke point. Width/height writes can trigger style work, so they belong to
-   * tool activation and resize, not pointer-down.
-   */
-  syncGeometry() {
-    if (!this.overlay) return;
-    syncOverlayGeometry(this.overlay, this.board.svg, this.viewport);
-  }
-
-  /**
-   * Queues one visual overlay update. Multiple local points can arrive before
-   * RAF; only the latest path data needs to be painted.
-   * @param {PencilLineData} lineData
-   * @param {PencilPathData | null} pathData
-   */
-  draw(lineData, pathData = null) {
-    if (!this.active) this.activate();
-    // Style belongs to the stroke, not each point. Rewriting identical SVG
-    // attributes also wakes any deployment's DOM observers on every flush.
-    if (this.lineData !== lineData && this.path) {
-      if (this.path.nextSibling) this.overlay?.appendChild(this.path);
-      copyOverlayStrokeAttributes(this.path, lineData);
-    }
-    this.lineData = lineData;
-    this.pathData = pathData;
-    if (this.animationFrame !== 0) return;
-    this.animationFrame = window.requestAnimationFrame(() => {
-      this.animationFrame = 0;
-      this.flush();
-    });
-  }
-
-  /** Applies the latest active local stroke data to the overlay only. */
-  flush() {
-    if (!this.overlay || !this.path || !this.lineData) return;
-    syncOverlayTransform(this.overlay, this.viewport);
-    if (this.pathData) {
-      writePencilPath(this.path, this.pathData);
-      this.measurement?.geometry(true);
-    }
-  }
-
-  /** Clears the active stroke while keeping Pencil's input surface installed. */
-  clear() {
-    this.pathData = null;
-    this.lineData = null;
-    if (this.animationFrame !== 0) {
-      window.cancelAnimationFrame(this.animationFrame);
-      this.animationFrame = 0;
-    }
-    if (this.path) writePencilPath(this.path, []);
-  }
-}
-
-/**
- * Copies pencil stroke style into the overlay path without reading from a board
- * SVG element. Active local strokes may not have one yet.
- * @param {SVGPathElement} target
- * @param {PencilLineData} source
- */
-function copyOverlayStrokeAttributes(target, source) {
-  target.setAttribute("fill", "none");
-  target.setAttribute("stroke-linecap", "round");
-  target.setAttribute("stroke-linejoin", "round");
-  target.setAttribute("stroke", source.color || "black");
-  target.setAttribute("stroke-width", String(source.size || 10));
-  if (typeof source.opacity === "number") {
-    target.setAttribute("opacity", String(source.opacity));
-  } else {
-    target.removeAttribute("opacity");
-  }
-}
-
-/**
- * Mirrors the board SVG scale without reading scroll/layout state. Stroke
- * flushes call this because zoom can change while Pencil remains selected.
- * @param {SVGSVGElement} overlay
- * @param {ToolRuntimeModules["viewport"]} viewport
- */
-function syncOverlayTransform(overlay, viewport) {
-  const transform = `scale(${viewport.getScale()})`;
-  if (overlay.style.transform !== transform)
-    overlay.style.transform = transform;
-}
-
-/**
- * Keeps the overlay in board coordinates and lets normal document scrolling
- * move it with the board. Do not read `scrollLeft`/`scrollTop` here; that was
- * the trace-visible forced layout trigger.
- * @param {SVGSVGElement} overlay
- * @param {SVGSVGElement} boardSvg
- * @param {ToolRuntimeModules["viewport"]} viewport
- */
-function syncOverlayGeometry(overlay, boardSvg, viewport) {
-  const width =
-    Number(boardSvg.width?.baseVal?.value) ||
-    Number(boardSvg.getAttribute("width"));
-  const height =
-    Number(boardSvg.height?.baseVal?.value) ||
-    Number(boardSvg.getAttribute("height"));
-  if (Number.isFinite(width) && width > 0) {
-    const textWidth = String(width);
-    if (overlay.getAttribute("width") !== textWidth) {
-      overlay.setAttribute("width", textWidth);
-    }
-    const cssWidth = `${width}px`;
-    if (overlay.style.width !== cssWidth) overlay.style.width = cssWidth;
-  }
-  if (Number.isFinite(height) && height > 0) {
-    const textHeight = String(height);
-    if (overlay.getAttribute("height") !== textHeight) {
-      overlay.setAttribute("height", textHeight);
-    }
-    const cssHeight = `${height}px`;
-    if (overlay.style.height !== cssHeight) overlay.style.height = cssHeight;
-  }
-  syncOverlayTransform(overlay, viewport);
-}
 
 /** @param {ToolBootContext} ctx */
 function createInitialState(ctx) {
@@ -327,12 +121,9 @@ function createInitialState(ctx) {
     renderingLine: /** @type {SVGPathElement | null} */ (null),
     activeLineData: /** @type {PencilLineData | null} */ (null),
     activeInteractionLease: /** @type {{release: () => void} | null} */ (null),
-    liveOverlay: new PencilLiveOverlay(runtime.board, runtime.viewport),
+    preview: new PencilPreview(runtime),
+    drawing: runtime.drawing,
     pathDataCache: /** @type {Record<string, PencilPathData>} */ ({}),
-    pendingInk: /** @type {Map<string, PendingInk>} */ (new Map()),
-    inkFrame: 0,
-    inkTimer: 0,
-    lastInkUpdate: 0,
     rejectedLineDeletes: new Set(),
     drawingSize: -1,
     whiteOutSize: -1,
@@ -472,7 +263,7 @@ function getPathData(state, line) {
 function getLineById(state, lineId) {
   if (!lineId) return null;
   const line =
-    state.pendingInk.get(lineId)?.line ||
+    state.drawing.path(lineId)?.line ||
     document.getElementById(lineId) ||
     state.board.svg.getElementById(lineId);
   return line instanceof SVGPathElement
@@ -522,13 +313,13 @@ function clearActiveStrokeState(
       reason !== "point-limit" &&
       reason !== "tool-change",
   );
-  state.measurement = state.liveOverlay.measurement = null;
+  state.measurement = state.preview.measurement = null;
   const lineId = state.curLineId;
-  state.liveOverlay.clear();
+  state.preview.clear();
   releaseInteractionLease(state);
   state.curLineId = "";
   state.activeLineData = null;
-  scheduleInkCommit(state);
+
   state.hasSentPoint = false;
   state.currentLineChildCount = 0;
   state.renderingLine = null;
@@ -546,7 +337,7 @@ function commitActiveStroke(state) {
   if (!pathData || pathData.length === 0) return;
   const line = createLine(state, state.activeLineData, true);
   writePencilPath(line, pathData);
-  queuePendingInk(state, line, true);
+  state.preview.stage(line);
   state.measurement?.geometry();
   state.pathDataCache[lineId] = pathData;
 }
@@ -561,7 +352,6 @@ function finishActiveStroke(state, reason = "release") {
     appendPoint(state, state.pendingX, state.pendingY, undefined, true);
   commitActiveStroke(state);
   clearActiveStrokeState(state, true, reason);
-  if (reason === "tool-change") flushPendingDraws(state);
 }
 
 /**
@@ -572,7 +362,7 @@ function finishActiveStroke(state, reason = "release") {
  * @param {string} lineId
  */
 function removeLocalLine(state, lineId) {
-  if (state.pendingInk.has(lineId)) flushPendingDraws(state);
+  if (state.drawing.path(lineId)) state.toolRegistry.flushPendingDraws();
   const line = getLineById(state, lineId);
   if (line && line.parentNode === state.board.drawingArea) {
     state.board.drawingArea.removeChild(line);
@@ -798,12 +588,11 @@ export function draw(state, data, isLocal = false) {
         opacity: data.opacity,
       };
       state.pathDataCache[data.id] = [];
-      state.liveOverlay.draw(state.activeLineData);
+      state.preview.draw(state.activeLineData);
     } else {
-      if (state.pendingInk.has(data.id)) flushPendingDraws(state);
-      const deferAttachment = state.liveOverlay.active;
+      const deferAttachment = state.preview.active;
       state.renderingLine = createLine(state, data, deferAttachment);
-      if (deferAttachment) queuePendingInk(state, state.renderingLine);
+      if (deferAttachment) state.preview.stage(state.renderingLine);
     }
     return;
   }
@@ -814,130 +603,12 @@ export function draw(state, data, isLocal = false) {
     const previousLength = pathData.length;
     wboPencilPoint(pathData, data.x, data.y);
     if (pathData.length !== previousLength) state.measurement?.accept();
-    state.liveOverlay.draw(state.activeLineData, pathData);
+    state.preview.draw(state.activeLineData, pathData);
   } else {
     const line = getBoardLineForAppend(state, data.parent);
     const pathData = wboPencilPoint(getPathData(state, line), data.x, data.y);
-    if (state.liveOverlay.active) queuePendingInk(state, line);
+    if (state.preview.active) state.preview.updateRemote(line, pathData);
     else writePencilPath(line, pathData);
-  }
-}
-
-/** Keep recent ink off the dense SVG while Pencil is selected.
- * Existing nodes keep their stacking position; new nodes attach on commit.
- * Other mutations flush geometry before copying, transforming or snapshotting.
- * @param {PencilState} state
- * @param {SVGPathElement} line
- */
-function queuePendingInk(state, line, complete = false) {
-  let ink = state.pendingInk.get(line.id);
-  if (!ink) {
-    if (state.pendingInk.size >= MAX_PENDING_PATHS) flushPendingDraws(state);
-    const overlay = /** @type {SVGPathElement} */ (line.cloneNode(false));
-    overlay.removeAttribute("id");
-    overlay.setAttribute("class", LIVE_PATH_CLASS);
-    state.liveOverlay.overlay?.appendChild(overlay);
-    const detached = line.parentNode !== state.board.drawingArea;
-    ink = {
-      line,
-      overlay,
-      visibility: line.style.visibility,
-      dirty: false,
-      detached,
-    };
-    if (!detached) line.style.visibility = "hidden";
-    state.pendingInk.set(line.id, ink);
-  }
-  state.lastInkUpdate = performance.now();
-  // A completed local line already has its final geometry in the clone.
-  if (complete) return;
-  ink.dirty = true;
-  if (!state.inkFrame)
-    state.inkFrame = window.requestAnimationFrame(() => {
-      state.inkFrame = 0;
-      if (state.liveOverlay.overlay)
-        syncOverlayTransform(state.liveOverlay.overlay, state.viewport);
-      for (const [id, remote] of state.pendingInk) {
-        if (!remote.dirty) continue;
-        remote.dirty = false;
-        const points = state.pathDataCache[id];
-        if (points) writePencilPath(remote.overlay, points);
-      }
-    });
-  scheduleInkCommit(state);
-}
-
-/** @param {PencilState} state */
-function scheduleInkCommit(state) {
-  if (state.activeLineData || state.inkTimer || !state.pendingInk.size) return;
-  const remaining = INK_IDLE_MS - (performance.now() - state.lastInkUpdate);
-  if (remaining <= 0) {
-    flushPendingDraws(state);
-    return;
-  }
-  state.inkTimer = window.setTimeout(() => {
-    state.inkTimer = 0;
-    scheduleInkCommit(state);
-  }, remaining);
-}
-
-/** @param {PencilState} state */
-function cancelInkCallbacks(state) {
-  if (state.inkFrame) window.cancelAnimationFrame(state.inkFrame);
-  if (state.inkTimer) window.clearTimeout(state.inkTimer);
-  state.inkTimer = state.inkFrame = 0;
-}
-
-/** Rendering is deferred, mutation ordering is not. Flush before reads or
- * whenever another tool would insert a new item above the pending paths.
- * @param {PencilState} state
- * @param {BoardMessage} [message]
- */
-export function flushPendingDraws(state, message) {
-  if (!state.pendingInk.size) return;
-  if (message) {
-    const type = getMutationType(message);
-    if (
-      message.tool === TOOL_CODE_BY_ID.cursor ||
-      (message.tool === toolCode &&
-        (type === MutationType.CREATE || type === MutationType.APPEND))
-    )
-      return;
-    // Copies append above existing ink even when their source is unrelated.
-    const inserts =
-      type === MutationType.CREATE ||
-      type === MutationType.COPY ||
-      ("_children" in message &&
-        message._children.some((child) => child.type === MutationType.COPY));
-    if (type !== MutationType.CLEAR && !inserts) {
-      let readsPendingInk = false;
-      for (const id of collectOptimisticDependencyIds(message))
-        if (state.pendingInk.has(id)) {
-          readsPendingInk = true;
-          break;
-        }
-      if (!readsPendingInk) return;
-    }
-  }
-  const start = performanceMetricsEnabled() ? performance.now() : undefined;
-  cancelInkCallbacks(state);
-  for (const [id, ink] of state.pendingInk) {
-    const points = state.pathDataCache[id];
-    if (ink.detached) state.board.drawingArea.appendChild(ink.line);
-    if (points && ink.line.parentNode === state.board.drawingArea)
-      writePencilPath(ink.line, points);
-    ink.line.style.visibility = ink.visibility;
-    ink.overlay.remove();
-  }
-  const size = state.pendingInk.size;
-  state.pendingInk.clear();
-  if (start !== undefined) {
-    const end = performance.now();
-    measurePerformance("wbo.ink_batch", {
-      start,
-      end,
-      detail: { inkBatch: { size, commitMs: end - start } },
-    });
   }
 }
 
@@ -978,7 +649,7 @@ export function press(state, x, y, evt) {
     },
     state.minPencilIntervalMs,
   );
-  state.liveOverlay.measurement = state.measurement;
+  state.preview.measurement = state.measurement;
   const effect = createPencilPressEffect(state);
   state.curLineId = effect.lineId;
   state.activeLineData = null;
@@ -1124,7 +795,10 @@ function messageDeletesActiveStroke(message, activeId) {
  * @param {BoardMessage} message
  */
 export function onMessage(state, message) {
-  flushPendingDraws(state, message);
+  if ("type" in message && message.type === MutationType.DELETE) {
+    delete state.pathDataCache[message.id];
+    if (state.renderingLine?.id === message.id) state.renderingLine = null;
+  }
   const type = getMutationType(message);
   if (
     type === MutationType.CLEAR ||
@@ -1144,14 +818,7 @@ export function onMessage(state, message) {
  * @param {PencilState} state
  */
 export function onSocketDisconnect(state) {
-  // The next baseline owns geometry. Restore presentation without committing
-  // stale deferred paths into a document that may already have been replaced.
-  for (const ink of state.pendingInk.values()) {
-    ink.line.style.visibility = ink.visibility;
-    ink.overlay.remove();
-  }
-  state.pendingInk.clear();
-  cancelInkCallbacks(state);
+  state.preview.reset();
   clearActiveStrokeState(state, false, "disconnect");
 }
 
@@ -1181,13 +848,13 @@ export function onMutationRejected(state, message) {
 /** @param {PencilState} state */
 export function onstart(state) {
   state.hasUsedStylus = false;
-  state.liveOverlay.activate();
+  state.preview.activate();
   if (state.secondary.active) restoreWhiteOutSize(state);
 }
 
 /** @param {PencilState} state */
 export function onquit(state) {
   finishActiveStroke(state, "tool-change");
-  state.liveOverlay.deactivate();
+  state.preview.deactivate();
   if (state.secondary.active) restoreDrawingSize(state);
 }

@@ -1,3 +1,5 @@
+import { TOOL_CODE_BY_ID } from "../tools/tool-order.js";
+import { MutationType } from "./mutation_type.js";
 import * as BoardMessageReplay from "./board_message_replay.js";
 import {
   buildBoardSvgBaselineUrl,
@@ -44,6 +46,7 @@ export class ReplayModule {
     const Tools = this.getTools();
     if (Tools.dom.status !== "attached") return;
     const dom = Tools.dom;
+    Tools.toolRegistry.drawing.discard();
     // A fresh SVG supersedes transient tool rendering as well as board nodes.
     for (const name in Tools.toolRegistry.mounted)
       Tools.toolRegistry.mounted[name]?.onSocketDisconnect();
@@ -105,6 +108,7 @@ export class ReplayModule {
     Tools.interaction.releaseAll();
     Tools.presence.clearConnectedUsers();
     Tools.dom.clearBoardCursors();
+    Tools.toolRegistry.drawing.discard();
     Object.values(Tools.toolRegistry.mounted || {}).forEach((tool) => {
       if (tool) tool.onSocketDisconnect();
     });
@@ -167,28 +171,43 @@ export class ReplayModule {
       }
       if (sequenced && !own)
         Tools.optimistic.pruneForAuthoritativeMessage(message);
-      if (!own) {
-        if (message.clientMutationId)
-          Tools.writes.resolveBufferedWrite(message.clientMutationId);
-        Tools.writes.pruneBufferedWritesForInvalidatingMessage(message);
-        try {
+      try {
+        if (!own) {
+          if (message.clientMutationId)
+            Tools.writes.resolveBufferedWrite(message.clientMutationId);
+          Tools.writes.pruneBufferedWritesForInvalidatingMessage(message);
           await Tools.messages.messageForTool(message);
-        } catch (error) {
           if (generation !== Tools.connection.generation) return false;
-          Tools.toolRegistry.pendingMessages = {};
-          if (!replay && !sequenced) return false;
-          this.logBoardEvent("error", "replay.apply_failed", {
-            seq: fromSeq + index + 1,
-            errorMessage: String(error),
-          });
-          // A failed write cannot advance the sequence. Hold the drawing and
-          // outbox for reload, since retrying would use the same runtime.
-          this.awaitingSnapshot = true;
-          this.preSnapshotMessages = [];
-          this.incomingBroadcastQueue = [];
-          Tools.connection.suspendUntilReload();
-          return false;
         }
+        // The sender already drew the primary edit, but only the server
+        // knows which older items it displaced.
+        if (message.expired) {
+          for (const id of message.expired) {
+            const deletion = {
+              tool: TOOL_CODE_BY_ID.eraser,
+              type: MutationType.DELETE,
+              id,
+            };
+            Tools.optimistic.pruneForAuthoritativeMessage(deletion);
+            Tools.writes.pruneBufferedWritesForInvalidatingMessage(deletion);
+            Tools.toolRegistry.expire(deletion);
+          }
+        }
+      } catch (error) {
+        if (generation !== Tools.connection.generation) return false;
+        Tools.toolRegistry.pendingMessages = {};
+        if (!replay && !sequenced) return false;
+        this.logBoardEvent("error", "replay.apply_failed", {
+          seq: fromSeq + index + 1,
+          errorMessage: String(error),
+        });
+        // A failed write cannot advance the sequence. Hold the drawing and
+        // outbox for reload, since retrying would use the same runtime.
+        this.awaitingSnapshot = true;
+        this.preSnapshotMessages = [];
+        this.incomingBroadcastQueue = [];
+        Tools.connection.suspendUntilReload();
+        return false;
       }
       if (generation !== Tools.connection.generation) return false;
       if (replay || sequenced) this.authoritativeSeq = fromSeq + index + 1;

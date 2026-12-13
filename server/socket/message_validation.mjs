@@ -306,6 +306,7 @@ function normalizeIncomingMessage(config, raw, capabilities) {
   const maxChildren = config.MAX_CHILDREN;
 
   if (!isPlainObject(raw)) return rejected("expected object");
+  if ("expired" in raw) return rejected("server-only expiration");
   if (Array.isArray(raw._children)) {
     return normalizeIncomingBatch(raw, maxBoardSize, maxChildren, capabilities);
   }

@@ -18,7 +18,7 @@ import { SerialTaskQueue } from "./serial_task_queue.mjs";
  *     mutation: NormalizedMessageData,
  *     nowMs?: number,
  *   ) => Promise<
- *     | {ok: true, value: NormalizedMessageData, entry: MutationLogEntry, followup?: MutationLogEntry[]}
+ *     | {ok: true, value: NormalizedMessageData, entry: MutationLogEntry}
  *     | {ok: false, reason: string, followup?: MutationLogEntry[]}
  *   >,
  * }} BoardSession
@@ -49,16 +49,13 @@ export function createBoardSession(board) {
             ...(followup?.length ? { followup } : {}),
           };
         }
-        const entry = board.recordPersistentMutation(mutation, nowMs);
-        const followup = result.effects?.map((effect) =>
-          board.recordPersistentMutation(effect, nowMs),
+        // Replay sends bare mutations. Keep capacity removals on the same
+        // mutation so live delivery and catch-up share one sequence boundary.
+        const entry = board.recordPersistentMutation(
+          result.expired ? { ...mutation, expired: result.expired } : mutation,
+          nowMs,
         );
-        return {
-          ok: true,
-          value: mutation,
-          entry,
-          ...(followup?.length ? { followup } : {}),
-        };
+        return { ok: true, value: mutation, entry };
       });
     },
   };

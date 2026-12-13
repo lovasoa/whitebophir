@@ -25,6 +25,20 @@ const {
 } = require("../client-data/tools/manifest.js");
 const { MutationType } = MessageToolMetadata;
 
+test("clients cannot expire another item with a valid edit", () => {
+  const message = {
+    tool: Text.id,
+    type: MutationType.UPDATE,
+    id: "text",
+    txt: "hello",
+  };
+  assert.equal(normalizeIncomingMessage(message).ok, true);
+  assert.equal(
+    normalizeIncomingMessage({ ...message, expired: ["other"] }).ok,
+    false,
+  );
+});
+
 test("normalizeIncomingMessage rejects live tool/type combinations that are not defined", () => {
   assert.deepEqual(
     normalizeIncomingMessage({
