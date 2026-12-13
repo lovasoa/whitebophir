@@ -398,6 +398,7 @@ test("moderator presence resumes editing and personal-info publications alert mo
   });
   await notice.getByRole("button", { name: "Got it" }).click();
   await expect(notice).toBeHidden();
+  await expect(boardPage.statusIndicator).toBeVisible();
   await expect(boardPage.statusTitle).toHaveText(
     translations.en.moderation_unavailable_title,
   );
@@ -454,6 +455,28 @@ test("moderator presence resumes editing and personal-info publications alert mo
   await page.screenshot({
     path: testInfo.outputPath("unmoderated-mobile.png"),
   });
+});
+
+test("the read-only explanation and user list share space on short screens", async ({
+  page,
+  boardPage,
+}, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 300 });
+  await boardPage.gotoBoard("moderated");
+  const notice = page.locator("#boardNotice");
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  await expect(boardPage.statusIndicator).toBeHidden();
+  await boardPage.connectedUsersToggle.click();
+  await expect(notice).toBeHidden();
+  await expect(boardPage.statusTitle).toHaveText(
+    translations.en.moderation_unavailable_title,
+  );
+  await expect(boardPage.statusIndicator).toBeInViewport({ ratio: 1 });
+  await expect(boardPage.connectedUsersPanel).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath("readonly-users.png") });
+  await boardPage.connectedUsersToggle.click();
+  await expect(boardPage.statusIndicator).toBeHidden();
+  await expect(notice).toBeVisible();
 });
 
 for (const language of ["ar", "fr", "ja", "my", "ru"] as const) {

@@ -598,33 +598,51 @@ select {
   right: var(--board-shell-offset);
   z-index: 35;
   display: grid;
+  grid-template:
+    "status toggle" auto
+    "panel panel" minmax(0, 1fr) / minmax(0, 1fr) auto;
   gap: var(--board-hud-gap);
-  justify-items: end;
+  justify-items: right;
   max-width: var(--board-hud-max-width);
+  max-height: calc(100dvh - 2 * var(--board-shell-offset));
+  pointer-events: none;
 }
 
-.board-hud > * {
-  max-width: 100%;
+.board-hud[dir="rtl"] {
+  grid-template-areas: "toggle status" "panel panel";
+  grid-template-columns: auto minmax(0, 1fr);
 }
 
+.connected-users-panel,
 .board-notice {
+  grid-area: panel;
+  min-width: 0;
+  pointer-events: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
   box-sizing: border-box;
   border: 1px solid var(--board-control-border);
+  border-radius: 4px;
   background: var(--board-control-bg);
-  color: #374151;
-  font-size: 13px;
-  line-height: 1.45;
+  box-shadow: var(--board-control-shadow);
+}
+
+/* The list temporarily replaces the notice without acknowledging it.
+   The compact read-only status is redundant while its explanation is visible. */
+.connected-users-panel:not([hidden]) ~ .board-notice,
+.connected-users-panel[hidden]
+  ~ .board-notice:not([hidden])
+  ~ .board-status-readonly {
+  display: none;
 }
 
 .board-notice {
   width: min(360px, var(--board-hud-max-width));
-  min-width: 0;
-  max-height: calc(100dvh - 140px);
-  overflow: auto;
   overflow-wrap: anywhere;
   padding: 12px;
-  border-radius: 4px;
-  box-shadow: var(--board-control-shadow);
+  color: #374151;
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 .board-notice h2 {
@@ -641,6 +659,7 @@ select {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
 }
 
@@ -691,14 +710,16 @@ select {
 }
 
 .board-status-card {
+  grid-area: status;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
+  align-self: start;
   gap: 8px;
   min-height: var(--board-control-size);
-  width: fit-content;
-  max-width: min(250px, var(--board-hud-max-width));
-  padding: 0 9px;
-  pointer-events: none;
+  min-width: 0;
+  max-width: min(270px, 100%);
+  padding: 4px 9px;
 }
 
 .board-status-card[hidden] {
@@ -743,6 +764,14 @@ select {
   border-color: var(--board-control-border-strong);
 }
 
+.board-status-readonly {
+  color: var(--wbo-icon-muted);
+}
+
+.board-status-readonly .board-status-icon {
+  display: none;
+}
+
 .board-status-paused {
   border-color: #d7c2bc;
   background: #fffaf8;
@@ -760,32 +789,16 @@ select {
   color: #7c2d12;
 }
 
-@media (max-width: 640px) {
-  .board-status-card {
-    max-width: min(260px, calc(100vw - var(--board-toolbar-safe-area) - 24px));
-    gap: 7px;
-    padding: 0 8px;
-  }
-
-  .board-status-icon {
-    width: 12px;
-    height: 12px;
-  }
-}
-
 @keyframes board-status-spin {
   to {
     transform: rotate(360deg);
   }
 }
 
-.board-presence {
-  position: relative;
-  pointer-events: auto;
-  width: fit-content;
-}
-
 .board-presence-toggle {
+  grid-area: toggle;
+  align-self: start;
+  pointer-events: auto;
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -803,7 +816,7 @@ select {
 #menu .tool.curTool,
 .board-presence-toggle:hover,
 .board-presence-toggle:focus-visible,
-.board-presence-toggle-open {
+.board-presence-toggle[aria-expanded="true"] {
   border-color: var(--board-accent);
   background: var(--board-control-bg-active);
   box-shadow: var(--board-control-shadow-active);
@@ -861,26 +874,8 @@ select {
 }
 
 .connected-users-panel {
-  position: absolute;
-  box-sizing: border-box;
-  top: calc(100% + 8px);
-  right: 0;
-  width: min(224px, var(--board-hud-max-width));
-  max-height: min(320px, calc(100vh - 72px));
-  background: #ffffff;
-  border: 1px solid var(--board-control-border);
-  border-radius: var(--board-control-radius);
-  box-shadow: 0 4px 12px rgba(16, 24, 40, 0.1);
-  z-index: 50;
-  overflow: auto;
-}
-
-.connected-users-panel-hidden {
-  display: none;
-}
-
-.connected-users-panel[data-empty="true"] {
-  display: none;
+  width: min(256px, var(--board-hud-max-width));
+  max-height: 320px;
 }
 
 .connected-users-list {
@@ -977,11 +972,10 @@ select {
 
 .connected-user-row {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) 49px;
+  grid-template-columns: 36px minmax(0, 1fr);
   align-items: center;
   column-gap: 7px;
-  grid-template-rows: minmax(34px, auto);
-  padding: 5px 7px;
+  padding: 5px 7px 2px;
   border-top: 1px solid #edf0f3;
   cursor: default;
   transition: background-color 120ms ease;
@@ -991,9 +985,15 @@ select {
   border-top: 0;
 }
 
+/* Actions sit beside the timestamp so revealing them never shifts the name. */
+.connected-user-main,
+.connected-user-actions {
+  grid-area: 1 / 2;
+}
+
 .connected-user-name {
   color: #111827;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 400;
   line-height: 1.2;
 }
@@ -1006,16 +1006,12 @@ select {
 
 .connected-user-label,
 .nickname-trigger {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-.connected-user-row-renamable {
-  grid-template-columns: 36px minmax(0, 1fr);
-}
-
-.connected-user-row-renamable .connected-user-actions {
-  display: none;
+.connected-user-row-renamable .connected-user-label {
+  white-space: pre;
 }
 
 .connected-user-row-renamable .connected-user-label,
@@ -1030,7 +1026,6 @@ select {
   background: none;
   color: inherit;
   font: inherit;
-  white-space: inherit;
   outline-offset: 1px;
 }
 
@@ -1105,10 +1100,10 @@ select {
 
 .connected-user-meta {
   display: block;
-  margin-top: 1px;
+  margin-inline-end: 56px;
   color: #6b7280;
-  font-size: 10px;
-  line-height: 1.2;
+  font-size: 11px;
+  line-height: 24px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1123,13 +1118,10 @@ select {
 }
 
 .connected-user-actions {
-  box-sizing: border-box;
   display: inline-flex;
-  align-items: center;
-  justify-content: end;
-  width: 49px;
-  min-width: 49px;
+  align-self: end;
   justify-self: end;
+  pointer-events: none;
   gap: 1px;
 }
 

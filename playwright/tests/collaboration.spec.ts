@@ -43,7 +43,9 @@ test("a nickname is edited inline and updates a stationary remote cursor", async
   browser,
   server,
 }) => {
-  const context = await browser.newContext();
+  const context = await browser.newContext({
+    viewport: { width: 320, height: 640 },
+  });
   const viewer = createBoardPage(await context.newPage(), server);
   const board = "editable-nickname";
   try {
@@ -72,7 +74,8 @@ test("a nickname is edited inline and updates a stationary remote cursor", async
     const oldName =
       (await self.locator(".connected-user-name-text").textContent())?.trim() ??
       "";
-    const renamed = oldName.replace(/\S+$/, "@fern");
+    const nickname = "meadowmeadow";
+    const renamed = oldName.replace(/\S+$/, `@${nickname}`);
     const userId = await self.getAttribute("data-user-id");
     await edit.press("Enter");
     const input = self.getByRole("textbox", {
@@ -93,7 +96,7 @@ test("a nickname is edited inline and updates a stationary remote cursor", async
     await expect(peer.locator(".connected-user-name-text")).toHaveText(oldName);
 
     await edit.press("Enter");
-    await input.fill("fern");
+    await input.fill(nickname);
     await expect(self.locator(".nickname-feedback")).toBeEmpty();
     await boardPage.moveCursor("#225588", 100, 100);
     const cursorName = viewer.page.locator(".opcursor-name");
@@ -101,13 +104,24 @@ test("a nickname is edited inline and updates a stationary remote cursor", async
     await input.press("Enter");
     await expect(cursorName).toContainText(renamed);
     await expect(peer.locator(".connected-user-name-text")).toHaveText(renamed);
+    const label = peer.locator(".connected-user-label");
+    expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    const bounds = await label.boundingBox();
+    await peer.hover();
+    await expect(peer.locator(".connected-user-friend")).toHaveCSS(
+      "opacity",
+      "1",
+    );
+    expect(await label.boundingBox()).toEqual(bounds);
     await expect(self).toHaveAttribute("data-user-id", userId ?? "");
 
     const other = viewer.connectedUsersPanel.locator(
       ".connected-user-row-self",
     );
     await other.locator(".nickname-trigger").click();
-    await other.locator("input").fill("fern");
+    await other.locator("input").fill(nickname);
     await other.locator(".nickname-save").click();
     await expect(other.locator(".nickname-feedback")).toHaveText(
       "This name is unavailable.",
@@ -354,10 +368,6 @@ test.describe("collaboration and rate limiting", () => {
       await expect(lastRemote.locator(".connected-user-report")).toHaveCSS(
         "opacity",
         "0",
-      );
-      await expect(lastRemote.locator(".connected-user-actions")).toHaveCSS(
-        "width",
-        "49px",
       );
       await expect(friendButton).toHaveAttribute(
         "aria-label",

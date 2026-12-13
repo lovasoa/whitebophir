@@ -38,7 +38,6 @@ type ConnectedUserState = {
   friendHidden: boolean;
   friendOpacity: string;
   reportOpacity: string;
-  actionSlotWidth: string;
   color: string;
   ringWidth: string;
   fontWeight: string;
@@ -369,7 +368,6 @@ window.turnstile = {
         const nameComputed = name ? window.getComputedStyle(name) : null;
         const rowComputed =
           row instanceof HTMLElement ? window.getComputedStyle(row) : null;
-        const actions = row.querySelector(".connected-user-actions");
         const friendComputed = friend ? window.getComputedStyle(friend) : null;
         const reportComputed = report ? window.getComputedStyle(report) : null;
         return {
@@ -386,9 +384,6 @@ window.turnstile = {
           friendHidden: friend?.hidden !== false,
           friendOpacity: friendComputed?.opacity ?? "",
           reportOpacity: reportComputed?.opacity ?? "",
-          actionSlotWidth: actions
-            ? window.getComputedStyle(actions).width
-            : "",
           color: toolBadge?.style.borderColor ?? "",
           ringWidth: toolBadge?.style.borderWidth ?? "",
           fontWeight: nameComputed?.fontWeight ?? "",

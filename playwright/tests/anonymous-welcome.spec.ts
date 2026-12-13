@@ -37,6 +37,7 @@ test("the welcome stays in place when loading finishes", async ({
 
 test("anonymous welcome is dismissed for 30 days only after acknowledgement", async ({
   page,
+  boardPage,
   context,
   server,
 }, testInfo) => {
@@ -50,6 +51,14 @@ test("anonymous welcome is dismissed for 30 days only after acknowledgement", as
     (await context.cookies()).find((c) => c.name === cookieName),
   ).toBeUndefined();
   await page.screenshot({ path: testInfo.outputPath("welcome-desktop.png") });
+
+  // Checking who is online must not acknowledge or cover the welcome.
+  await boardPage.waitForSocketConnected();
+  await boardPage.connectedUsersToggle.click();
+  await expect(boardPage.connectedUsersPanel).toBeVisible();
+  await expect(welcome).toBeHidden();
+  await boardPage.connectedUsersToggle.click();
+  await expect(welcome).toBeVisible();
 
   // Reading rules must not dismiss or set the acknowledgement cookie.
   const popupPromise = page.waitForEvent("popup");
