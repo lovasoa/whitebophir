@@ -225,7 +225,7 @@ function shouldTraceRequest(requestUrl) {
 function requestTraceAttributes(fields) {
   /** @type {{[key: string]: unknown}} */
   const attributes = {};
-  if (fields.board !== undefined) attributes["wbo.board"] = fields.board;
+  if (fields.board !== undefined) attributes.board = fields.board;
   if (fields.render_duration_ms !== undefined) {
     attributes["wbo.preview.render_duration_ms"] = fields.render_duration_ms;
   }
