@@ -36,7 +36,7 @@ const STANDALONE_BOARD_SAVE_ITEM_COUNT_THRESHOLD = 2048;
  */
 function boardTraceAttributes(boardName, operation, extras) {
   return {
-    "wbo.board": boardName,
+    board: boardName,
     "wbo.board.operation": operation,
     ...extras,
   };

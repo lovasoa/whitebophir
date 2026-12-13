@@ -45,7 +45,7 @@ const { logger, metrics, tracing } = observability;
 function boardMutationTraceAttributes(boardName, userName, message) {
   return {
     "wbo.socket.event": "broadcast_write",
-    "wbo.board": boardName,
+    board: boardName,
     "user.name": userName,
     "wbo.tool": getToolId(message?.tool),
     "wbo.message.type": formatMessageTypeTag(message?.type),

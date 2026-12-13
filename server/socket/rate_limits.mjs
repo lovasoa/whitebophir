@@ -352,7 +352,7 @@ function consumeBudget(request, kind, cost, limit, periodMs, scope) {
   const costTraceField = kind === "general" ? undefined : `wbo.${kind}_cost`;
   /** @type {{[key: string]: unknown}} */
   const traceExtras = {
-    "wbo.board": request.boardName,
+    board: request.boardName,
     "user.name": request.userName,
     "wbo.rate_limit.kind": kind,
     "wbo.rate_limit.scope": scope,

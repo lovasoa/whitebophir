@@ -20,7 +20,7 @@ const {
 const { InMemorySpanExporter } = require("@opentelemetry/sdk-trace");
 const { MutationType } = require("../client-data/js/message_tool_metadata.js");
 const {
-  TOOL_BY_ID: { cursor: Cursor },
+  TOOL_BY_ID: { cursor: Cursor, rectangle: Rectangle },
 } = require("../client-data/tools/manifest.js");
 
 const {
@@ -402,7 +402,7 @@ test("preview requests continue traceparent and create a child render span", asy
         const renderSpan = getSpanByName(exporter, "preview.render");
 
         assert.equal(response.statusCode, 404);
-        assert.equal(requestSpan.attributes["wbo.board"], "missing-board");
+        assert.equal(requestSpan.attributes.board, "missing-board");
         assert.equal(requestSpan.attributes["http.route"], "/preview/{board}");
         assert.equal(requestSpan.attributes["http.response.status_code"], 404);
         assert.equal(requestSpan.attributes["url.scheme"], "http");
@@ -468,7 +468,7 @@ test("static asset requests do not create spans", async () => {
   );
 });
 
-test("connection replay traces handshake board load and socket bootstrap", async () => {
+test("connection replay and broadcast spans retain the board alongside operation results", async () => {
   const historyDir = await fs.mkdtemp(
     path.join(os.tmpdir(), "wbo-trace-socket-"),
   );
@@ -513,12 +513,12 @@ test("connection replay traces handshake board load and socket bootstrap", async
       const loadSpan = getSpanByName(exporter, "board.load");
       const loadReadSpan = getSpanByName(exporter, "board.load_read");
 
-      assert.equal(replaySpan.attributes["wbo.board"], "trace-board");
+      assert.equal(replaySpan.attributes.board, "trace-board");
       assert.equal(
         replaySpan.attributes["wbo.socket.connection_replay.outcome"],
         "empty",
       );
-      assert.equal(connectSpan.attributes["wbo.board"], "trace-board");
+      assert.equal(connectSpan.attributes.board, "trace-board");
       assert.equal(typeof connectSpan.attributes["user.name"], "string");
       assert.equal(
         loadSpan.parentSpanContext.spanId,
@@ -529,6 +529,25 @@ test("connection replay traces handshake board load and socket bootstrap", async
         loadSpan.spanContext().spanId,
       );
       assert.equal(loadReadSpan.attributes["wbo.board.result"], "success");
+
+      await getRequiredHandler(
+        created.handlers,
+        "broadcast",
+      )({
+        tool: Rectangle.id,
+        type: MutationType.CREATE,
+        id: "rect-1",
+        color: "#123456",
+        size: 10,
+        x: 0,
+        y: 0,
+        x2: 20,
+        y2: 20,
+      });
+      await observability.tracing.flush();
+      const write = getSpanByName(exporter, "socket.broadcast_write");
+      assert.equal(write.attributes.board, "trace-board");
+      assert.equal(write.attributes["wbo.board.result"], "success");
     },
   );
 });
@@ -550,7 +569,7 @@ test("active traces correlate log records and board.save spans", async () => {
         {
           kind: observability.tracing.SpanKind.INTERNAL,
           attributes: {
-            "wbo.board": "trace-save",
+            board: "trace-save",
           },
         },
         async function traceSave() {
@@ -712,7 +731,7 @@ test("board page traces document state and SVG stream setup", async () => {
           requestSpan.attributes[HTTP_RESPONSE_CONTENT_ENCODING],
           "identity",
         );
-        assert.equal(stateSpan.attributes["wbo.board"], "trace-page");
+        assert.equal(stateSpan.attributes.board, "trace-page");
         assert.equal(stateSpan.attributes["wbo.board.load_source"], "svg");
         assert.equal(streamSpan.attributes["wbo.board.load_source"], "svg");
         assert.equal(
@@ -766,7 +785,7 @@ test("large standalone board loads create their own root span", async () => {
 
       const loadSpan = getSpanByName(exporter, "board.load");
       assert.equal(loadSpan.parentSpanContext, undefined);
-      assert.equal(loadSpan.attributes["wbo.board"], "standalone-load");
+      assert.equal(loadSpan.attributes.board, "standalone-load");
       assert.ok(loadSpan.attributes["file.size"] > 1024 * 1024);
     },
     [BOARD_DATA_PATH],

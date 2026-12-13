@@ -94,7 +94,7 @@ function annotateBoardRequest(observed, boardName) {
  */
 function boardOperationTraceAttributes(boardName, operation, extras) {
   return {
-    "wbo.board": boardName,
+    board: boardName,
     "wbo.board.operation": operation,
     ...(extras || {}),
   };

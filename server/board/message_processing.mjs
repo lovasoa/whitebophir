@@ -289,7 +289,7 @@ export function processMessageBatch(board, children, parent) {
     "board.process_message_batch",
     {
       attributes: {
-        "wbo.board": board.name,
+        board: board.name,
         "wbo.board.operation": "process_message_batch",
         "wbo.message.count": children.length,
         "wbo.message.tool": parent?.tool,

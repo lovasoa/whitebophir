@@ -127,7 +127,7 @@ async function prepareConnectionReplay(
     {
       kind: tracing.SpanKind.INTERNAL,
       attributes: socketTraceAttributes("connection_replay", {
-        "wbo.board": boardName,
+        board: boardName,
       }),
     },
     async function traceConnectionReplay(span) {

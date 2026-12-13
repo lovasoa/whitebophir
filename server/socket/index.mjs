@@ -602,7 +602,7 @@ async function bootstrapSocketBoard(socket, replay, config, moderation) {
     {
       kind: tracing.SpanKind.INTERNAL,
       attributes: socketTraceAttributes("connect_board", {
-        "wbo.board": boardName,
+        board: boardName,
       }),
     },
     async function traceConnectBoard() {
@@ -920,7 +920,7 @@ async function handleSocketConnection(socket, config, moderation) {
         {
           kind: tracing.SpanKind.INTERNAL,
           attributes: socketTraceAttributes("report_user", {
-            "wbo.board": normalizedName,
+            board: normalizedName,
           }),
         },
         function traceReportUser() {
@@ -1061,7 +1061,7 @@ async function unloadBoard(boardName) {
       "board.unload",
       {
         attributes: {
-          "wbo.board": boardName,
+          board: boardName,
           "wbo.board.operation": "unload",
         },
       },
@@ -1136,7 +1136,7 @@ async function unloadBoard(boardName) {
             logger.debug("board.unload_completed", boardDebugFields(board));
           }
           tracing.setActiveSpanAttributes({
-            "wbo.board": boardName,
+            board: boardName,
             "wbo.board.result": "success",
           });
           metrics.recordBoardOperationDuration(
@@ -1148,7 +1148,7 @@ async function unloadBoard(boardName) {
           updateLoadedBoardsGauge();
         } catch (error) {
           tracing.recordActiveSpanError(error, {
-            "wbo.board": boardName,
+            board: boardName,
             "wbo.board.result": "error",
           });
           metrics.recordBoardOperationDuration(

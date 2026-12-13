@@ -226,7 +226,7 @@ function normalizeBroadcastData(config, boardName, data, capabilities) {
   function rejectedBroadcast(rejectedBoardName, reason) {
     tracing.annotateActiveSpan("socket.message_invalid", {
       "wbo.socket.event": "broadcast_write",
-      "wbo.board": rejectedBoardName,
+      board: rejectedBoardName,
       "wbo.rejection.reason": reason,
       "wbo.tool": getToolId(data?.tool),
       "wbo.message.type": formatMessageTypeTag(data?.type),

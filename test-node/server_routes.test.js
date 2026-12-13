@@ -997,7 +997,7 @@ test("server inserts configured html head snippet into rendered html pages", asy
     );
 
     const indexResponse = await request(app, "/");
-    const boardResponse = await request(app, "/boards/head-snippet");
+    const boardResponse = await request(app, "/boards/head-snipp%C3%A9t");
     const errorResponse = await request(app, "/preview");
     const rulesResponse = await request(app, "/rules");
 
@@ -1006,6 +1006,11 @@ test("server inserts configured html head snippet into rendered html pages", asy
     assert.equal(errorResponse.statusCode, 400);
     assertSnippetBeforeHeadEnd(indexResponse.body, snippet);
     assertSnippetBeforeHeadEnd(boardResponse.body, snippet);
+    assert.match(
+      boardResponse.body,
+      /<html [^>]*data-wbo-board="head-snippét"/,
+    );
+    assert.doesNotMatch(indexResponse.body, /data-wbo-board=/);
     assertSnippetBeforeHeadEnd(errorResponse.body, snippet);
     for (const response of [
       indexResponse,
