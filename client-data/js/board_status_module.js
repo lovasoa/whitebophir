@@ -176,7 +176,7 @@ export class StatusModule {
     if (Tools.access.boardState.moderationUnavailable) {
       return {
         hidden: false,
-        state: "paused",
+        state: "readonly",
         title: Tools.i18n.t("moderation_unavailable_title"),
         detail: "",
       };
@@ -217,6 +217,7 @@ export class StatusModule {
     indicator.classList.remove(
       "board-status-buffering",
       "board-status-paused",
+      "board-status-readonly",
       "board-status-reconnecting",
     );
     indicator.dataset.state = view.state;

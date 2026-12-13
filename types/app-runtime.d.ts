@@ -500,7 +500,7 @@ export type ColorPreset = {
 
 export type BoardStatusView = {
   hidden: boolean;
-  state: "paused" | "hidden" | "reconnecting" | "buffering";
+  state: "paused" | "readonly" | "hidden" | "reconnecting" | "buffering";
   title: string;
   detail: string;
 };

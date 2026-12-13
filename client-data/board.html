@@ -39,26 +39,24 @@
 
 <body>
 	<div id="boardHud" class="board-hud" dir="{{direction}}">
-		<div class="board-presence">
-			<button id="connectedUsersToggle" class="board-presence-toggle" type="button"
-				aria-controls="connectedUsersPanel" aria-expanded="false">
-				<svg class="board-presence-icon" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-					<use href="{{assetBase}}users.svg#icon"></use>
-				</svg>
-				<span class="tool-name" hidden></span>
-			</button>
-			<div id="connectedUsersPanel" class="connected-users-panel connected-users-panel-hidden"
-				role="region" aria-label="{{translations.users}}">
-				<ul id="connectedUsersList" class="connected-users-list"></ul>
-				<details id="activeBansSection" class="active-bans-section" hidden>
-					<summary id="activeBansSummary"></summary>
-					<ul id="activeBansList" class="active-bans-list"></ul>
-				</details>
-				<div class="connected-users-footer">
-					<a id="rulesSafetyLink" class="board-rules-link" href="../rules?lang={{language}}"
-						target="_blank" rel="noopener">
-					</a>
-				</div>
+		<button id="connectedUsersToggle" class="board-presence-toggle" type="button"
+			aria-controls="connectedUsersPanel" aria-expanded="false">
+			<svg class="board-presence-icon" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+				<use href="{{assetBase}}users.svg#icon"></use>
+			</svg>
+			<span class="tool-name" hidden></span>
+		</button>
+		<div id="connectedUsersPanel" class="connected-users-panel" hidden
+			role="region" aria-label="{{translations.users}}">
+			<ul id="connectedUsersList" class="connected-users-list"></ul>
+			<details id="activeBansSection" class="active-bans-section" hidden>
+				<summary id="activeBansSummary"></summary>
+				<ul id="activeBansList" class="active-bans-list"></ul>
+			</details>
+			<div class="connected-users-footer">
+				<a id="rulesSafetyLink" class="board-rules-link" href="../rules?lang={{language}}"
+					target="_blank" rel="noopener">
+				</a>
 			</div>
 		</div>
 		<section id="boardNotice" class="board-notice" dir="{{direction}}"
@@ -68,7 +66,6 @@
 			<a id="boardNoticePrimaryAction" class="board-notice-primary" hidden></a>
 			<div class="board-notice-actions">
 				<a id="boardNoticeRules" href="../rules?lang={{language}}" target="_blank" rel="noopener"></a>
-				<span aria-hidden="true">·</span>
 				<button id="boardNoticeDismiss" type="button"></button>
 			</div>
 		</section>

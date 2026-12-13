@@ -229,11 +229,9 @@ export class PresenceModule {
   /** @param {boolean} open */
   setConnectedUsersPanelOpen(open) {
     const shouldOpen = open && (this.users.size > 0 || this.bans.length > 0);
-    const panel = getConnectedUsersPanel();
     const toggle = getConnectedUsersToggle();
     this.panelOpen = shouldOpen;
-    panel.classList.toggle("connected-users-panel-hidden", !shouldOpen);
-    toggle.classList.toggle("board-presence-toggle-open", shouldOpen);
+    getRequiredElement("connectedUsersPanel").hidden = !shouldOpen;
     toggle.setAttribute("aria-expanded", shouldOpen ? "true" : "false");
     if (shouldOpen) this.renderConnectedUsers();
   }
@@ -419,10 +417,6 @@ function getConnectedUsersToggle() {
   return getRequiredElement("connectedUsersToggle");
 }
 
-function getConnectedUsersPanel() {
-  return getRequiredElement("connectedUsersPanel");
-}
-
 function getConnectedUsersList() {
   return getRequiredElement("connectedUsersList");
 }
@@ -500,9 +494,7 @@ function syncConnectedUsersSummary(
   userCount = getVisibleConnectedUsers(presence.users).size,
   Tools = presence.getTools(),
 ) {
-  const panel = getConnectedUsersPanel();
   const empty = userCount === 0 && presence.bans.length === 0;
-  panel.dataset.empty = empty ? "true" : "false";
   if (empty && presence.panelOpen) {
     presence.setConnectedUsersPanelOpen(false);
   }
