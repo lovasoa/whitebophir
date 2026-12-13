@@ -32,8 +32,8 @@ browser renders SVG and applies local edits optimistically.
    mutations receive sequences and are broadcast to synchronized clients,
    including the sender. Saves later fold state into a new SVG baseline.
 
-Cursors are ephemeral. Pencil coalesces active remote ink on its light overlay
-and commits it between gestures. Editing and rollback snapshots flush pending
+Cursors are ephemeral. Pencil batches local and remote ink on a bounded
+overlay until drawing pauses. Editing and rollback snapshots flush pending
 geometry first; replay still applies every message in order. Rendering policy
 belongs to tools, so it never delays mutation sequencing or acknowledgements.
 

@@ -1156,6 +1156,13 @@ test("Pencil defers active remote ink until an edit reads it and resets replayed
   pencilTool.onMessage(copy);
 
   assert.deepEqual(line.pathData, expectedTwoPointStroke());
+  // A copy of another item must be inserted above earlier deferred ink.
+  drawReplayStroke(pencilTool);
+  pencilTool.onMessage({
+    tool: TOOL_CODE_BY_ID.hand,
+    _children: [{ ...copy, id: "other" }],
+  });
+  assert.notEqual(line.style.visibility, "hidden");
 });
 
 test("Pencil replay drops stale cached path data after the DOM node is replaced", async () => {
@@ -1312,6 +1319,47 @@ test("Pencil paces touch moves, paints the trailing point and cancels pending wo
   assert.deepEqual(
     harness.elementsById.get("l-1")?.pathData.at(-1)?.values.slice(-2),
     [300, 300],
+  );
+});
+
+test("Pencil keeps up with a burst of touch strokes and preserves every endpoint at idle", async () => {
+  const harness = createHarness();
+  const pencil = await harness.loadTool("pencil");
+  globalAny.Tools.toolRegistry.current = pencil;
+  let id = 0;
+  globalAny.Tools.ids.generateUID = () => `l-${++id}`;
+  const event = createToolEvent(null, { touches: [] });
+  const expected = [];
+  // Check the newest endpoint each virtual frame, whichever SVG holds it.
+  /** @param {number} x @param {number} y */
+  function expectFeedback(x, y) {
+    harness.time.flushAsync();
+    const paths = [...getPencilLiveOverlay().children, ...drawingAreaPaths()];
+    assert.ok(
+      paths.some((path) => path.getAttribute("d")?.endsWith(` ${x} ${y}`)),
+      `missing ink at ${x}, ${y}`,
+    );
+  }
+  for (let y = 100; y < 166; y++) {
+    pencil.listeners.press(100, y, event);
+    for (let x = 102; x <= 110; x += 2) {
+      harness.time.advanceTime(8);
+      pencil.listeners.move(x - 1, y, event, true);
+      harness.time.advanceTime(8);
+      pencil.listeners.move(x, y, event, true);
+      expectFeedback(x, y);
+    }
+    pencil.listeners.release(111, y, event);
+    expected.push([111, y]);
+    harness.time.advanceTime(16);
+    expectFeedback(111, y);
+  }
+  // Cross the batch bound without an idle pause, then drain the tail.
+  assert.ok(drawingAreaPaths().length > 0);
+  harness.time.advanceTime(1000);
+  assert.deepEqual(
+    drawingAreaPaths().map((path) => path.pathData.at(-1).values.slice(-2)),
+    expected,
   );
 });
 
@@ -1700,7 +1748,8 @@ test("Pencil rejection after release removes the materialized stroke once", asyn
   };
   pencilTool.onMutationRejected(rejectedAppend, "shape too large");
   pencilTool.onMutationRejected(rejectedAppend, "shape too large");
-
+  harness.time.advanceTime(1000);
+  assert.equal(drawingAreaPaths().length, 0);
   assert.equal(harness.elementsById.has("l-1"), false);
   assert.deepEqual(
     globalAny.Tools.sentMessages.map(

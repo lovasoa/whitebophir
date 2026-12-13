@@ -943,6 +943,9 @@ export interface DrawingPerformanceSummary {
   /** Epoch milliseconds of the original press; duration locates release. */
   strokeStartTimeMs: number;
   maxFeedbackWaitMs: number;
+  /** Movement and unfinished demand vs. feedback acknowledged after release. */
+  maxMovingFeedbackWaitMs: number;
+  maxReleaseFeedbackWaitMs: number;
   /** Epoch milliseconds; pair with maxFeedbackWaitMs for the worst interval. */
   maxFeedbackWaitStartTimeMs: number;
   meanFeedbackWaitMs?: number;

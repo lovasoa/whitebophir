@@ -24,8 +24,8 @@
  * @licend
  */
 
-import { drawingPointerFor } from "../../js/drawing_pointer.js";
 import { beginDrawingPerformance } from "../../js/drawing_performance.js";
+import { drawingPointerFor } from "../../js/drawing_pointer.js";
 import { logFrontendEvent } from "../../js/frontend_logging.js";
 import { LIMITS } from "../../js/message_common.js";
 import {
@@ -33,6 +33,10 @@ import {
   MutationType,
 } from "../../js/message_tool_metadata.js";
 import { collectOptimisticDependencyIds } from "../../js/optimistic_mutation.js";
+import {
+  measurePerformance,
+  performanceMetricsEnabled,
+} from "../../js/performance_metrics.js";
 import { TOOL_CODE_BY_ID } from "../tool-order.js";
 import { readPencilPath, writePencilPath } from "./pencil_geometry.js";
 import { wboPencilPoint } from "./wbo_pencil_point.js";
@@ -73,12 +77,13 @@ export const serverRenderedElementSelector = "path";
 const LIVE_OVERLAY_CLASS = "wbo-pencil-live-overlay";
 const LIVE_OVERLAY_ACTIVE_CLASS = "wbo-pencil-live-overlay-active";
 const LIVE_PATH_CLASS = "wbo-pencil-live-path";
-// The supported wire protocol has no stroke-end event. Idle remote ink is
-// materialized between gestures; active local input keeps it in the light layer.
-const REMOTE_INK_IDLE_MS = 250;
+// A pause ends a burst even without a remote stroke-end message. Bound the
+// overlay when collaborators keep drawing without pauses.
+const INK_IDLE_MS = 350;
+const MAX_PENDING_PATHS = 64;
 /** @typedef {import("./pencil_geometry.js").PencilPathSegment} PencilPathSegment */
 /** @typedef {PencilPathSegment[]} PencilPathData */
-/** @typedef {{line: SVGPathElement, overlay: SVGPathElement, visibility: string, dirty: boolean, detached: boolean, updated: number}} RemoteInk */
+/** @typedef {{line: SVGPathElement, overlay: SVGPathElement, visibility: string, dirty: boolean, detached: boolean}} PendingInk */
 /** @typedef {{name: string, icon: string, active: boolean, switch?: () => void}} PencilSecondary */
 /** @typedef {ReturnType<typeof createInitialState>} PencilState */
 /** @typedef {{lineId: string, createMessage: PencilCreateMessage}} PencilPressEffect */
@@ -90,7 +95,7 @@ const REMOTE_INK_IDLE_MS = 250;
  * The dense board SVG is expensive to restyle, paint, and commit while a user
  * is drawing. This overlay is the only DOM that should receive per-point
  * updates for active local strokes; the canonical board path is written once
- * when the stroke ends.
+ * when pending strokes are flushed.
  */
 class PencilLiveOverlay {
   /**
@@ -178,8 +183,10 @@ class PencilLiveOverlay {
     if (!this.active) this.activate();
     // Style belongs to the stroke, not each point. Rewriting identical SVG
     // attributes also wakes any deployment's DOM observers on every flush.
-    if (this.lineData !== lineData && this.path)
+    if (this.lineData !== lineData && this.path) {
+      if (this.path.nextSibling) this.overlay?.appendChild(this.path);
       copyOverlayStrokeAttributes(this.path, lineData);
+    }
     this.lineData = lineData;
     this.pathData = pathData;
     if (this.animationFrame !== 0) return;
@@ -322,9 +329,10 @@ function createInitialState(ctx) {
     activeInteractionLease: /** @type {{release: () => void} | null} */ (null),
     liveOverlay: new PencilLiveOverlay(runtime.board, runtime.viewport),
     pathDataCache: /** @type {Record<string, PencilPathData>} */ ({}),
-    remoteInk: /** @type {Map<string, RemoteInk>} */ (new Map()),
-    remoteFrame: 0,
-    remoteIdleTimer: 0,
+    pendingInk: /** @type {Map<string, PendingInk>} */ (new Map()),
+    inkFrame: 0,
+    inkTimer: 0,
+    lastInkUpdate: 0,
     rejectedLineDeletes: new Set(),
     drawingSize: -1,
     whiteOutSize: -1,
@@ -464,7 +472,7 @@ function getPathData(state, line) {
 function getLineById(state, lineId) {
   if (!lineId) return null;
   const line =
-    state.remoteInk.get(lineId)?.line ||
+    state.pendingInk.get(lineId)?.line ||
     document.getElementById(lineId) ||
     state.board.svg.getElementById(lineId);
   return line instanceof SVGPathElement
@@ -520,7 +528,7 @@ function clearActiveStrokeState(
   releaseInteractionLease(state);
   state.curLineId = "";
   state.activeLineData = null;
-  flushPendingDraws(state);
+  scheduleInkCommit(state);
   state.hasSentPoint = false;
   state.currentLineChildCount = 0;
   state.renderingLine = null;
@@ -528,11 +536,7 @@ function clearActiveStrokeState(
 }
 
 /**
- * Materializes the active local stroke into `#drawingArea` exactly once.
- *
- * This is the deliberate handoff from overlay-only drawing to normal
- * canonical SVG. It should run on release or child-limit rollover, not on
- * every accepted pencil point.
+ * Keep the final point visible while the next stroke reuses the live path.
  * @param {PencilState} state
  */
 function commitActiveStroke(state) {
@@ -540,8 +544,9 @@ function commitActiveStroke(state) {
   if (!lineId || !state.activeLineData) return;
   const pathData = state.pathDataCache[lineId];
   if (!pathData || pathData.length === 0) return;
-  const line = createLine(state, state.activeLineData);
+  const line = createLine(state, state.activeLineData, true);
   writePencilPath(line, pathData);
+  queuePendingInk(state, line, true);
   state.measurement?.geometry();
   state.pathDataCache[lineId] = pathData;
 }
@@ -554,9 +559,9 @@ function commitActiveStroke(state) {
 function finishActiveStroke(state, reason = "release") {
   if (reason === "tool-change" && !Number.isNaN(state.pendingX))
     appendPoint(state, state.pendingX, state.pendingY, undefined, true);
-  flushPendingDraws(state);
   commitActiveStroke(state);
   clearActiveStrokeState(state, true, reason);
+  if (reason === "tool-change") flushPendingDraws(state);
 }
 
 /**
@@ -567,6 +572,7 @@ function finishActiveStroke(state, reason = "release") {
  * @param {string} lineId
  */
 function removeLocalLine(state, lineId) {
+  if (state.pendingInk.has(lineId)) flushPendingDraws(state);
   const line = getLineById(state, lineId);
   if (line && line.parentNode === state.board.drawingArea) {
     state.board.drawingArea.removeChild(line);
@@ -654,7 +660,7 @@ function normalizePersistedPath(d) {
 
 /**
  * Creates or resets the canonical board SVG path for one pencil stroke.
- * Active local strokes call this only when they are committed at the end.
+ * Local releases and new remote lines can defer attachment until idle.
  * @param {PencilState} state
  * @param {PencilLineData} lineData
  * @param {boolean} [deferAttachment]
@@ -794,10 +800,10 @@ export function draw(state, data, isLocal = false) {
       state.pathDataCache[data.id] = [];
       state.liveOverlay.draw(state.activeLineData);
     } else {
-      if (state.remoteInk.has(data.id)) flushPendingDraws(state);
+      if (state.pendingInk.has(data.id)) flushPendingDraws(state);
       const deferAttachment = state.liveOverlay.active;
       state.renderingLine = createLine(state, data, deferAttachment);
-      if (deferAttachment) queueRemoteInk(state, state.renderingLine);
+      if (deferAttachment) queuePendingInk(state, state.renderingLine);
     }
     return;
   }
@@ -812,20 +818,21 @@ export function draw(state, data, isLocal = false) {
   } else {
     const line = getBoardLineForAppend(state, data.parent);
     const pathData = wboPencilPoint(getPathData(state, line), data.x, data.y);
-    if (state.liveOverlay.active) queueRemoteInk(state, line);
+    if (state.liveOverlay.active) queuePendingInk(state, line);
     else writePencilPath(line, pathData);
   }
 }
 
-/** Keep active remote ink off the dense SVG while Pencil is selected.
+/** Keep recent ink off the dense SVG while Pencil is selected.
  * Existing nodes keep their stacking position; new nodes attach on commit.
  * Other mutations flush geometry before copying, transforming or snapshotting.
  * @param {PencilState} state
  * @param {SVGPathElement} line
  */
-function queueRemoteInk(state, line) {
-  let ink = state.remoteInk.get(line.id);
+function queuePendingInk(state, line, complete = false) {
+  let ink = state.pendingInk.get(line.id);
   if (!ink) {
+    if (state.pendingInk.size >= MAX_PENDING_PATHS) flushPendingDraws(state);
     const overlay = /** @type {SVGPathElement} */ (line.cloneNode(false));
     overlay.removeAttribute("id");
     overlay.setAttribute("class", LIVE_PATH_CLASS);
@@ -835,89 +842,86 @@ function queueRemoteInk(state, line) {
       line,
       overlay,
       visibility: line.style.visibility,
-      dirty: true,
+      dirty: false,
       detached,
-      updated: 0,
     };
     if (!detached) line.style.visibility = "hidden";
-    state.remoteInk.set(line.id, ink);
+    state.pendingInk.set(line.id, ink);
   }
+  state.lastInkUpdate = performance.now();
+  // A completed local line already has its final geometry in the clone.
+  if (complete) return;
   ink.dirty = true;
-  ink.updated = performance.now();
-  if (!state.remoteFrame)
-    state.remoteFrame = window.requestAnimationFrame(() => {
-      state.remoteFrame = 0;
+  if (!state.inkFrame)
+    state.inkFrame = window.requestAnimationFrame(() => {
+      state.inkFrame = 0;
       if (state.liveOverlay.overlay)
         syncOverlayTransform(state.liveOverlay.overlay, state.viewport);
-      for (const [id, remote] of state.remoteInk) {
+      for (const [id, remote] of state.pendingInk) {
         if (!remote.dirty) continue;
         remote.dirty = false;
         const points = state.pathDataCache[id];
         if (points) writePencilPath(remote.overlay, points);
       }
     });
-  scheduleRemoteInkCommit(state);
+  scheduleInkCommit(state);
 }
 
 /** @param {PencilState} state */
-function scheduleRemoteInkCommit(state) {
-  if (state.activeLineData || state.remoteIdleTimer || !state.remoteInk.size)
+function scheduleInkCommit(state) {
+  if (state.activeLineData || state.inkTimer || !state.pendingInk.size) return;
+  const remaining = INK_IDLE_MS - (performance.now() - state.lastInkUpdate);
+  if (remaining <= 0) {
+    flushPendingDraws(state);
     return;
-  const now = performance.now();
-  let delay = REMOTE_INK_IDLE_MS;
-  for (const ink of state.remoteInk.values())
-    delay = Math.min(
-      delay,
-      Math.max(1, REMOTE_INK_IDLE_MS - (now - ink.updated)),
-    );
-  state.remoteIdleTimer = window.setTimeout(() => {
-    state.remoteIdleTimer = 0;
-    if (state.activeLineData) return;
-    const now = performance.now();
-    for (const remote of state.remoteInk.values()) {
-      if (now - remote.updated >= REMOTE_INK_IDLE_MS) {
-        // Commit the group in creation order, including earlier active paths.
-        // Otherwise a later completed stroke could end up underneath them.
-        flushPendingDraws(state);
-        return;
-      }
-    }
-    scheduleRemoteInkCommit(state);
-  }, delay);
+  }
+  state.inkTimer = window.setTimeout(() => {
+    state.inkTimer = 0;
+    scheduleInkCommit(state);
+  }, remaining);
 }
 
-/** Rendering is deferred, mutation ordering is not. Flush at read boundaries
- * and on local stroke completion; cursor/ink messages do not need a snapshot.
+/** @param {PencilState} state */
+function cancelInkCallbacks(state) {
+  if (state.inkFrame) window.cancelAnimationFrame(state.inkFrame);
+  if (state.inkTimer) window.clearTimeout(state.inkTimer);
+  state.inkTimer = state.inkFrame = 0;
+}
+
+/** Rendering is deferred, mutation ordering is not. Flush before reads or
+ * whenever another tool would insert a new item above the pending paths.
  * @param {PencilState} state
  * @param {BoardMessage} [message]
  */
 export function flushPendingDraws(state, message) {
+  if (!state.pendingInk.size) return;
   if (message) {
     const type = getMutationType(message);
     if (
-      !state.remoteInk.size ||
       message.tool === TOOL_CODE_BY_ID.cursor ||
       (message.tool === toolCode &&
         (type === MutationType.CREATE || type === MutationType.APPEND))
     )
       return;
-    // Unrelated moves must not materialize active ink. Reuse the same item
-    // dependency contract as editing/rollback; copies read their source id.
-    if (type !== MutationType.CLEAR && type !== MutationType.CREATE) {
+    // Copies append above existing ink even when their source is unrelated.
+    const inserts =
+      type === MutationType.CREATE ||
+      type === MutationType.COPY ||
+      ("_children" in message &&
+        message._children.some((child) => child.type === MutationType.COPY));
+    if (type !== MutationType.CLEAR && !inserts) {
       let readsPendingInk = false;
       for (const id of collectOptimisticDependencyIds(message))
-        if (state.remoteInk.has(id)) {
+        if (state.pendingInk.has(id)) {
           readsPendingInk = true;
           break;
         }
       if (!readsPendingInk) return;
     }
   }
-  if (state.remoteFrame) window.cancelAnimationFrame(state.remoteFrame);
-  state.remoteFrame = 0;
-  window.clearTimeout(state.remoteIdleTimer);
-  state.remoteIdleTimer = 0;
-  for (const [id, ink] of state.remoteInk) {
+  const start = performanceMetricsEnabled() ? performance.now() : undefined;
+  cancelInkCallbacks(state);
+  for (const [id, ink] of state.pendingInk) {
     const points = state.pathDataCache[id];
     if (ink.detached) state.board.drawingArea.appendChild(ink.line);
     if (points && ink.line.parentNode === state.board.drawingArea)
@@ -925,7 +929,16 @@ export function flushPendingDraws(state, message) {
     ink.line.style.visibility = ink.visibility;
     ink.overlay.remove();
   }
-  state.remoteInk.clear();
+  const size = state.pendingInk.size;
+  state.pendingInk.clear();
+  if (start !== undefined) {
+    const end = performance.now();
+    measurePerformance("wbo.ink_batch", {
+      start,
+      end,
+      detail: { inkBatch: { size, commitMs: end - start } },
+    });
+  }
 }
 
 /**
@@ -1034,7 +1047,7 @@ function appendPoint(state, x, y, evt, force) {
 }
 
 /**
- * Ends the pointer stroke and performs the single overlay-to-board-SVG commit.
+ * Ends the pointer stroke and queues its final geometry.
  * Any live messages were already sent during press/move.
  * @param {PencilState} state
  * @param {number} x
@@ -1133,11 +1146,12 @@ export function onMessage(state, message) {
 export function onSocketDisconnect(state) {
   // The next baseline owns geometry. Restore presentation without committing
   // stale deferred paths into a document that may already have been replaced.
-  for (const ink of state.remoteInk.values()) {
+  for (const ink of state.pendingInk.values()) {
     ink.line.style.visibility = ink.visibility;
     ink.overlay.remove();
   }
-  state.remoteInk.clear();
+  state.pendingInk.clear();
+  cancelInkCallbacks(state);
   clearActiveStrokeState(state, false, "disconnect");
 }
 
