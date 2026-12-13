@@ -1825,7 +1825,7 @@ test("rejected oversized seed updates emit a sequenced authoritative delete foll
   );
 });
 
-test("accepted creates that overflow the item cap emit a sequenced live trim delete followup", async () => {
+test("capacity removals share one sequence with the create in live delivery and replay", async () => {
   await createSocketScenario(
     {
       historyDirPrefix: "wbo-users-live-item-trim-",
@@ -1884,7 +1884,7 @@ test("accepted creates that overflow the item cap emit a sequenced live trim del
       const seqBroadcasts = liveBroadcastEvents(writer);
       assert.deepEqual(
         seqBroadcasts.map((event) => getRequiredValue(event).payload.seq),
-        [1, 2, 3, 4],
+        [1, 2, 3],
       );
       assert.deepEqual(getRequiredValue(seqBroadcasts[2]).payload.mutation, {
         tool: Rectangle.id,
@@ -1898,14 +1898,12 @@ test("accepted creates that overflow the item cap emit a sequenced live trim del
         color: "#333333",
         size: 10,
         socket: "socket-live-item-trim",
+        expired: ["rect-1"],
       });
-      assert.deepEqual(getRequiredValue(seqBroadcasts[3]).payload.mutation, {
-        tool: Eraser.id,
-        type: MutationType.DELETE,
-        id: "rect-1",
-      });
-
       const loadedBoard = await getLoadedBoard("board-live-item-trim");
+      assert.deepEqual(loadedBoard.readMutationsAfter(2)[0].mutation.expired, [
+        "rect-1",
+      ]);
       assert.equal(loadedBoard.get("rect-1"), undefined);
       assert.deepEqual(Object.keys(loadedBoard.board).sort(), [
         "rect-2",

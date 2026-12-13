@@ -258,6 +258,7 @@ test("connection and replay discard superseded asynchronous work", async (t) => 
     turnstile: { resetConnection: noop },
     interaction: { releaseAll: noop, isOwnCursorSuppressed: () => true },
     toolRegistry: {
+      drawing: { discard: noop },
       mounted: {},
       pendingMessages: {},
       normalizeServerRenderedElements: noop,

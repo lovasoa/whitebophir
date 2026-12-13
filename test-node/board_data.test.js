@@ -1162,13 +1162,7 @@ test("BoardData trims overflow by paint order instead of recency", () => {
 
   assert.equal(board.get("first"), undefined);
   assert.deepEqual(Object.keys(board.board).sort(), ["second", "third"]);
-  assert.deepEqual(accepted.effects, [
-    {
-      tool: Eraser.id,
-      type: MutationType.DELETE,
-      id: "first",
-    },
-  ]);
+  assert.deepEqual(accepted.expired, ["first"]);
 });
 
 test("BoardData.load rejects unreadable boards instead of publishing empty state", async () => {

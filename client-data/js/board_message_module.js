@@ -35,6 +35,7 @@ export class MessageModule {
 
   /** @param {BoardMessage} message */
   observeMessage(message) {
+    this.#toolRegistry.drawing.beforeMutation(message);
     this.#viewport.ensureBoardExtentForBounds(getContentMessageBounds(message));
     const mutationType = getMutationType(message);
     if (

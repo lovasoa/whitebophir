@@ -313,6 +313,15 @@ async function handleBroadcastWriteMessage(
       userName,
       result.reason,
     );
+    // Rejected shape updates can still remove a provisional shape.
+    for (const entry of result.followup || []) {
+      emitPersistentBoardMutation(
+        board,
+        socket,
+        buildSequencedMutationBroadcast(entry),
+        runtime,
+      );
+    }
   } else {
     const user = recordSuccessfulBoardWrite(
       socket,
@@ -328,16 +337,6 @@ async function handleBroadcastWriteMessage(
         result.entry,
         user?.socketId || socket.id,
       ),
-      runtime,
-    );
-  }
-  // A rejected primary write can still expire earlier items. Those accepted
-  // followup mutations must reach every peer in sequence, without sender attribution.
-  for (const entry of result.followup || []) {
-    emitPersistentBoardMutation(
-      board,
-      socket,
-      buildSequencedMutationBroadcast(entry),
       runtime,
     );
   }

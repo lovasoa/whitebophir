@@ -81,10 +81,8 @@ function zoom(state, scale) {
  * @param {number} scale
  */
 function animate(state, scale) {
-  if (state.animation !== null) cancelAnimationFrame(state.animation);
-  state.animation = requestAnimationFrame(() => {
-    zoom(state, scale);
-  });
+  state.pendingScale = scale;
+  state.preview.invalidate();
 }
 
 /**
@@ -135,7 +133,10 @@ export function boot(ctx) {
     },
     moved: false,
     pressed: false,
-    animation: /** @type {number | null} */ (null),
+    pendingScale: 1,
+    preview: ctx.runtime.createPreview({
+      paint: () => zoom(state, state.pendingScale),
+    }),
     keydown: /** @type {ZoomKeyHandler} */ (() => {}),
     keyup: /** @type {ZoomKeyHandler} */ (() => {}),
   };
@@ -196,10 +197,7 @@ export function release(state, x, y, evt) {
 
 /** @param {ZoomState} state */
 export function cancelTouchGesture(state) {
-  if (state.animation !== null) {
-    cancelAnimationFrame(state.animation);
-    state.animation = null;
-  }
+  state.preview.cancel();
   touchend(state);
 }
 
@@ -211,6 +209,7 @@ export function onstart(state) {
 
 /** @param {ZoomState} state */
 export function onquit(state) {
+  state.preview.cancel();
   window.removeEventListener("keydown", state.keydown);
   window.removeEventListener("keyup", state.keyup);
 }

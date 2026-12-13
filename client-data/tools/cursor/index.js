@@ -215,7 +215,7 @@ function updateMarker(state) {
 /** @param {ToolBootContext} ctx */
 export function boot(ctx) {
   const runtime = ctx.runtime;
-  return {
+  const state = {
     board: runtime.board,
     viewport: runtime.viewport,
     writes: runtime.writes,
@@ -230,7 +230,14 @@ export function boot(ctx) {
         new Map()
       ),
     pendingCursors: /** @type {Map<string, CursorMessage>} */ (new Map()),
-    cursorFrame: 0,
+    preview: runtime.createPreview({
+      paint() {
+        for (const cursor of state.pendingCursors.values())
+          if (cursor.socket || !isOwnCursorSuppressed(state))
+            renderCursor(state, cursor);
+        state.pendingCursors.clear();
+      },
+    }),
     lastCursorUpdate: 0,
     sending: true,
     x: 0,
@@ -240,6 +247,7 @@ export function boot(ctx) {
     opacity: runtime.preferences.getOpacity(),
     minCursorUpdateIntervalMs: CURSOR_INTERVAL_MS,
   };
+  return state;
 }
 
 /** @param {CursorState} state */
@@ -295,8 +303,7 @@ export function onOpacityChange(state, opacity) {
 
 /** @param {CursorState} state */
 export function onSocketDisconnect(state) {
-  if (state.cursorFrame) window.cancelAnimationFrame(state.cursorFrame);
-  state.cursorFrame = 0;
+  state.preview.cancel();
   state.pendingCursors.clear();
   for (const cursorId of Array.from(state.cursors.keys())) {
     removeCursor(state, cursorId);
@@ -481,18 +488,8 @@ function isCursorInsideBoard(state, message) {
 export function draw(state, message) {
   if (!message.socket && isOwnCursorSuppressed(state)) return;
   if (!isCursorInsideBoard(state, message)) return;
-  if (message.socket) {
-    state.pendingCursors.set(message.socket, message);
-    if (!state.cursorFrame)
-      state.cursorFrame = window.requestAnimationFrame(() => {
-        state.cursorFrame = 0;
-        for (const pending of state.pendingCursors.values())
-          renderCursor(state, pending);
-        state.pendingCursors.clear();
-      });
-    return;
-  }
-  renderCursor(state, message);
+  state.pendingCursors.set(message.socket ?? "", message);
+  state.preview.invalidate();
 }
 
 /** @param {CursorState} state @param {CursorMessage} message */

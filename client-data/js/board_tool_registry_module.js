@@ -12,6 +12,8 @@ import {
   bindToolKeyboardControls,
   compileToolListeners,
 } from "./board_tool_input.js";
+import { DrawingArea } from "./drawing_area.js";
+import { createPreviewQueue } from "./preview_frame.js";
 import MessageCommon from "./message_common.js";
 
 /** @import { AppToolsState, BoardMessage, MountedAppTool, MountedAppToolsState, PendingMessages, ToolBootContext, ToolModule, ToolRuntimeModules, ToolRuntimeState } from "../../types/app-runtime" */
@@ -40,6 +42,8 @@ export class ToolRegistryModule {
   constructor(getTools, logger) {
     this.getTools = getTools;
     this.logBoardEvent = logger;
+    this.drawing = new DrawingArea();
+    this.createPreview = createPreviewQueue();
     this.keyboardBound = false;
     this.current =
       /** @type {import("../../types/app-runtime").MaybeMountedAppTool} */ (
@@ -441,8 +445,21 @@ export class ToolRegistryModule {
     });
   }
 
+  /** Capacity changes invalidate tool state immediately, including when
+   * the local writer was the one to create the replacement.
+   * @param {import("../../types/app-runtime").EraserDeleteMessage} deletion
+   */
+  expire(deletion) {
+    for (const name in this.mounted) this.mounted[name]?.onMessage?.(deletion);
+    const dom = getAttachedBoardDom(this.getTools());
+    if (dom)
+      this.drawing.expire(dom, deletion.id, this.current?.name === "pencil");
+  }
+
   /** @param {BoardMessage} [message] */
   flushPendingDraws(message) {
+    if (message) this.drawing.beforeMutation(message);
+    else this.drawing.flush();
     for (const name in this.mounted)
       this.mounted[name]?.flushPendingDraws?.(message);
   }
@@ -503,6 +520,8 @@ function getToolDefinition(toolName) {
 export function createToolRuntimeModules(mountedTools) {
   return {
     board: mountedTools.dom,
+    drawing: mountedTools.toolRegistry.drawing,
+    createPreview: mountedTools.toolRegistry.createPreview,
     coordinates: mountedTools.coordinates,
     viewport: mountedTools.viewportState.controller,
     writes: mountedTools.writes,
@@ -633,6 +652,7 @@ function replaceCurrentTool(Tools, newTool) {
   if (currentTool !== null) {
     Tools.toolRegistry.removeToolListeners(currentTool);
     currentTool.onquit && currentTool.onquit(newTool);
+    Tools.toolRegistry.drawing.flush();
     Tools.interaction.releaseOwner(currentTool.name);
     Tools.turnstile.finishToolGesture();
   }
