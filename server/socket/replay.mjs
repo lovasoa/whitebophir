@@ -2,7 +2,7 @@ import { MutationType } from "../../client-data/js/message_tool_metadata.js";
 import observability from "../observability/index.mjs";
 import { readStoredSvgSeq } from "../persistence/svg_board_store.mjs";
 import { boardPermissionsForSocket, normalizeBoardName } from "./policy.mjs";
-import { getSocketQueryValue } from "./request.mjs";
+import { getSocketQueryValue, getSocketUserSecret } from "./request.mjs";
 
 const { logger, metrics, tracing } = observability;
 const BASELINE_NOT_REPLAYABLE = "baseline_not_replayable";
@@ -37,6 +37,8 @@ function socketTraceAttributes(eventName, extras) {
  * @returns {{ok: true, boardName: string} | {ok: false, reason: string}}
  */
 function bindSocketBoard(socket, config, moderation) {
+  if (!getSocketUserSecret(socket))
+    return { ok: false, reason: "cookie_required" };
   const rawBoardName =
     typeof socket.boardName === "string"
       ? socket.boardName

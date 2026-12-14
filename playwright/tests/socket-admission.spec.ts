@@ -8,6 +8,7 @@ test("new socket handshakes receive HTTP 429 without blocking established pollin
     "/socket.io/?EIO=4&transport=polling&board=handshake-budget&baselineSeq=0",
     server.serverUrl,
   );
+  await request.get(new URL("/boards/handshake-budget", server.serverUrl).href);
   const opened = await request.get(handshake.toString());
   expect(opened.status()).toBe(200);
   const { sid } = JSON.parse((await opened.text()).slice(1));
@@ -73,4 +74,29 @@ test("the board shows the rate-limit notice and waits for Retry-After", async ({
   await boardPage.waitForSocketConnected();
   expect(attempts).toBe(2);
   expect(retryDelayMs).toBeGreaterThanOrEqual(2_000);
+});
+
+test("a missing identity cookie pauses the connection until reload", async ({
+  boardPage,
+  page,
+  context,
+}, testInfo) => {
+  await page.route(
+    "**/socket.io/?*",
+    async (route) => {
+      await context.clearCookies();
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await boardPage.gotoBoardShell("cookie-required");
+  await expect(page.locator("#boardStatusTitle")).toHaveText(
+    "Enable cookies and reload the page.",
+  );
+  await expect
+    .poll(() => page.evaluate(() => window.WBOApp.connection.reloadRequired))
+    .toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("cookie-required.png") });
+  await boardPage.gotoBoard("cookie-required");
+  await boardPage.waitForSocketConnected();
 });

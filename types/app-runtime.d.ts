@@ -354,7 +354,6 @@ export type ConnectedUser = {
   canClear?: boolean;
   canBan?: boolean;
   group?: ModerationGroup;
-  hasIdentity?: boolean;
   canGrantTemporaryModerator?: boolean;
   position: {
     x: number;

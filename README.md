@@ -92,10 +92,9 @@ Permission resolution is defined in
 
 ### Moderators
 
-`WBO_BOARD_MODERATORS` grants moderator access through the user's
-`wbo-user-secret-v1` cookie, including on instances without JWT authentication.
-Configure space-separated groups in the form `team:<secret1>,<secret2>` using
-the actual cookie values. Treat these values as credentials.
+Board connections require the `wbo-user-secret-v1` cookie. Treat its value as
+a credential. To grant moderator access with or without JWT, set
+`WBO_BOARD_MODERATORS` to space-separated groups like `team:<secret1>,<secret2>`.
 
 Permanent moderators can grant temporary access from the users menu. Temporary
 moderators can warn and ban. Clearing, revoking bans and delegating access

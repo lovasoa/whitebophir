@@ -4,6 +4,7 @@ import {
   MutationType,
 } from "../../client-data/js/message_tool_metadata.js";
 import {
+  canModerate,
   USER_GROUPS,
   UserGroup,
 } from "../../client-data/js/moderation_groups.js";
@@ -233,7 +234,7 @@ function forBoard(input) {
         : {}),
       ...(readOnlyForModeration ? { moderationUnavailable: true } : {}),
       ...(coverageRequired ? { group } : {}),
-      canBan: !accessState.banned && USER_GROUPS[group].maxBanDurationMs > 0,
+      canBan: !accessState.banned && canModerate(group),
       canUnban: permanentModerator,
       canGrantTemporaryModerator: permanentModerator,
       canReport: capabilities.canOpen && !accessState.banned,

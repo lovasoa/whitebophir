@@ -7,7 +7,6 @@ import { getMessageActivityPoint } from "./message_activity_point.js";
 import MessageCommon from "./message_common.js";
 import { LIMITS } from "./message_limits.js";
 import {
-  banDurationLimit,
   groupForUser,
   reportAction,
   USER_GROUPS,
@@ -1116,10 +1115,8 @@ function createConnectedUserRow(getTools, presence) {
       socket.emit(SocketEvents.REPORT_USER, payload);
     };
     if (action === "moderate") {
-      const maxDuration = banDurationLimit(
-        groupForUser(Tools.access.boardState),
-        connectedUser.hasIdentity !== false,
-      );
+      const maxDuration =
+        USER_GROUPS[groupForUser(Tools.access.boardState)].maxBanDurationMs;
       connectedUser.reportPending = true;
       updateReportRow();
       void Tools.ui

@@ -36,7 +36,7 @@ export const USER_GROUPS = Object.freeze({
     rulesKey: "rules_reputation_sprout",
     rateMultiplier: 2,
     activeDays: 2,
-    maxBanDurationMs: 0,
+    maxBanDurationMs: 15 * minute,
   },
   [UserGroup.REGULAR]: {
     emoji: "🌿",
@@ -97,17 +97,13 @@ export function groupForUser(user) {
   return user.canBan ? UserGroup.MODERATOR : UserGroup.NEW;
 }
 
-/** @param {Group} actor @param {Group} target */
-export function reportAction(actor, target) {
-  if (USER_GROUPS[actor].maxBanDurationMs > 0)
-    return actor > target ? "moderate" : null;
-  return target < UserGroup.SPROUT ? "report" : null;
+/** @param {Group} group */
+export function canModerate(group) {
+  return USER_GROUPS[group].maxBanDurationMs > 0;
 }
 
-/** @param {Group} actor @param {boolean} targetHasIdentity */
-export function banDurationLimit(actor, targetHasIdentity) {
-  // Earned moderators ban the target's cookie. An IP ban could affect peers or superiors.
-  return actor === UserGroup.MODERATOR || targetHasIdentity
-    ? USER_GROUPS[actor].maxBanDurationMs
-    : 0;
+/** @param {Group} actor @param {Group} target */
+export function reportAction(actor, target) {
+  if (!canModerate(actor)) return "report";
+  return actor > target ? "moderate" : null;
 }

@@ -397,6 +397,10 @@ export class ConnectionModule {
           authoritativeSeq: Tools.replay.authoritativeSeq,
         });
         Tools.connection.state = "disconnected";
+        if (reason === "cookie_required") {
+          this.suspendUntilReload("cookie_required");
+          return;
+        }
         // Socket.IO forwards the failed HTTP polling request with this error.
         if (
           error.description === 429 &&
@@ -545,7 +549,7 @@ export class ConnectionModule {
     return this.starting;
   }
 
-  suspendUntilReload() {
+  suspendUntilReload(messageKey = "unknown_error_reload_page") {
     this.reloadRequired = true;
     this.generation++;
     window.clearTimeout(this.reconnectTimerId);
@@ -558,6 +562,6 @@ export class ConnectionModule {
     Tools.writes.clearBufferedWriteTimer();
     Tools.presence.clearConnectedUsers();
     Tools.dom.clearBoardCursors();
-    Tools.status.showUnknownMutationError("");
+    Tools.status.showReloadNotice(messageKey);
   }
 }

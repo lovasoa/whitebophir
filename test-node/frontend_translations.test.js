@@ -130,6 +130,7 @@ test("frontend translation catalog covers rendered and runtime UI keys", async (
     "tagline",
     "text",
     "turnstile_status_prefix",
+    "cookie_required",
     "unknown_error_reload_page",
     "user_report_notice",
     "users",

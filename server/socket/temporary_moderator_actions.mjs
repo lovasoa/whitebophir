@@ -33,7 +33,7 @@ export function handleSetTemporaryModeratorMessage(context) {
   const target = getBoardUser(boardName, socketId);
   const targetSocket = context.getActiveSocket(socketId);
   if (!actor || !target || !targetSocket?.rooms.has(boardName)) return;
-  if (!target.userSecret || actor.userSecret === target.userSecret) {
+  if (actor.userSecret === target.userSecret) {
     return;
   }
   if (

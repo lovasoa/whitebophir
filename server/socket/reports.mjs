@@ -1,9 +1,9 @@
 import observability from "../observability/index.mjs";
 import { privateInfoKind } from "../../client-data/tools/text/personal_information.js";
 import {
-  banDurationLimit,
-  reportAction,
   USER_GROUPS,
+  canModerate,
+  reportAction,
   UserGroup,
 } from "../../client-data/js/moderation_groups.js";
 import {
@@ -34,10 +34,10 @@ let lastUserReportLog = null;
 /**
  * Reject shapes and values the current role's UI cannot send.
  * @param {unknown} message
- * @param {boolean} canModerate
+ * @param {import("../../client-data/js/moderation_groups.js").Group} actor
  * @returns {ReportUserPayload | null}
  */
-function validateReportUserPayload(message, canModerate) {
+function validateReportUserPayload(message, actor) {
   if (!message || typeof message !== "object" || Array.isArray(message))
     return null;
   const payload = /** @type {Record<string, unknown>} */ (message);
@@ -48,13 +48,14 @@ function validateReportUserPayload(message, canModerate) {
   )
     return null;
   const keyCount = Object.keys(payload).length;
-  if (!canModerate)
+  if (!canModerate(actor))
     return keyCount === 1 ? { socketId: payload.socketId } : null;
   if (
     keyCount !== 3 ||
     !Object.prototype.hasOwnProperty.call(payload, "banDurationMs") ||
     typeof payload.banDurationMs !== "number" ||
     !MODERATION_DURATIONS.has(payload.banDurationMs) ||
+    payload.banDurationMs > USER_GROUPS[actor].maxBanDurationMs ||
     !Object.prototype.hasOwnProperty.call(payload, "moderationRule") ||
     typeof payload.moderationRule !== "string" ||
     !MODERATION_RULE_IDS.has(payload.moderationRule)
@@ -211,12 +212,11 @@ function handleReportUserMessage(context) {
     moderation,
   );
   const actor = permissions.group();
-  const canModerate = USER_GROUPS[actor].maxBanDurationMs > 0;
   if (!permissions.canReport()) {
     ignoreReportedUser("blocked_reporter_ignored");
     return;
   }
-  const message = validateReportUserPayload(context.message, canModerate);
+  const message = validateReportUserPayload(context.message, actor);
   if (!message) {
     ignoreReportedUser("invalid_report_ignored");
     return;
@@ -228,12 +228,9 @@ function handleReportUserMessage(context) {
     return;
   }
 
-  const selfTarget =
-    reporter.socketId === reported.socketId ||
-    (reporter.userSecret !== "" && reporter.userSecret === reported.userSecret);
-  if (selfTarget) {
+  if (reporter.userSecret === reported.userSecret) {
     ignoreReportedUser("self_report_ignored");
-    if (canModerate) {
+    if (canModerate(actor)) {
       logger.warn("user.ban_skipped_self_report", {
         board: boardName,
         reporter_socket: reporter.socketId,
@@ -258,7 +255,6 @@ function handleReportUserMessage(context) {
   ).group();
   const action = reportAction(actor, target);
   if (action === null) {
-    if (!canModerate) context.closeSocket(socket);
     ignoreReportedUser("protected_report_ignored");
     logger.warn("user.report_skipped_protected_target", {
       board: boardName,
@@ -271,13 +267,6 @@ function handleReportUserMessage(context) {
   }
 
   const { banDurationMs, moderationRule } = message;
-  if (
-    banDurationMs !== undefined &&
-    banDurationMs > banDurationLimit(actor, !!reported.userSecret)
-  ) {
-    ignoreReportedUser("ban_duration_exceeded");
-    return;
-  }
   const banned = banDurationMs !== undefined && banDurationMs > 0;
   if (banned) {
     moderation.addBan(
@@ -285,11 +274,12 @@ function handleReportUserMessage(context) {
       {
         name: reported.name,
         userSecret: reported.userSecret,
-        ip: actor === UserGroup.MODERATOR ? reported.ip : "",
+        ip: reported.ip,
         moderationRule,
       },
       context.now,
       banDurationMs,
+      actor,
     );
   }
   if (action === "report") {
@@ -317,7 +307,9 @@ function handleReportUserMessage(context) {
     reportedName: reported.name,
   });
   // Unestablished reporters also disconnect to discourage drive-by reports.
-  if (actor < UserGroup.SPROUT) context.closeSocket(socket);
+  context.closeSocket(socket);
+  // New and previously banned users are peers regardless of their badge.
+  if (canModerate(target)) return;
   const targetSocket = context.getActiveSocket(reported.socketId);
   if (targetSocket && targetSocket !== socket) {
     notifyModerationDisconnectThenClose(targetSocket, context.closeSocket, {

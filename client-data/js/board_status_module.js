@@ -67,16 +67,20 @@ export class StatusModule {
 
   /** @param {string} reason */
   showUnknownMutationError(reason) {
-    const Tools = this.getTools();
     if (reason.length > 0) {
       this.logBoardEvent("warn", "mutation_rejected_unknown", {
         reason,
       });
     }
+    this.showReloadNotice("unknown_error_reload_page");
+  }
+
+  /** @param {string} messageKey */
+  showReloadNotice(messageKey) {
     this.showBoardStatus({
       hidden: false,
       state: "paused",
-      title: Tools.i18n.t("unknown_error_reload_page"),
+      title: this.getTools().i18n.t(messageKey),
       detail: "",
     });
   }

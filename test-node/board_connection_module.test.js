@@ -181,7 +181,7 @@ test("quick reconnects exhaust the retry budget even after successful sync", asy
         writes: { clearBufferedWriteTimer: noop },
         presence: { clearConnectedUsers: noop },
         dom: { clearBoardCursors: noop },
-        status: { showUnknownMutationError: showReload },
+        status: { showReloadNotice: showReload },
       }),
     noop,
   );
