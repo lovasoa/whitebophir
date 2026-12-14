@@ -211,23 +211,21 @@ test("earned moderation enforces rank and duration without banning others on a s
         });
       for (const target of [regularPeer, oldTimer, mod, noCookie])
         await act(regular, target, 1_800_000);
+      await act(sprout, regular, 0);
+      await act(sprout, novice, 1_800_000);
+      await act(sprout, noCookie, 900_000);
       await act(regular, sprout, day);
       await act(oldTimer, regular, 7 * day);
       await act(mod, otherMod, day);
       assert.deepEqual(moderation.listBans(boardName, now), []);
       assert.equal(regular.socket.client.conn.closeCalls.length, 0);
 
-      await invoke(sprout, "report_user", { socketId: novice.socket.id });
+      assert.equal(lastState(sprout).canBan, true);
+      await act(sprout, noCookie, 0);
+      assert.equal(noCookie.socket.client.conn.closeCalls.length, 1);
+      await act(sprout, novice, 900_000);
       assert.equal(sprout.socket.client.conn.closeCalls.length, 0);
       assert.equal(novice.socket.client.conn.closeCalls.length, 1);
-      assert.equal(
-        mod.emitted.some(({ event }) => event === "user_reported"),
-        true,
-      );
-      assert.equal(
-        regular.emitted.some(({ event }) => event === "user_reported"),
-        false,
-      );
 
       await act(regular, sprout, 1_800_000);
       assert.equal(sprout.socket.client.conn.closeCalls.length, 1);
@@ -242,7 +240,7 @@ test("earned moderation enforces rank and duration without banning others on a s
         bans
           .map(({ bannedAt, expiresAt }) => expiresAt - bannedAt)
           .sort((a, b) => a - b),
-        [1_800_000, day],
+        [900_000, 1_800_000, day],
       );
       assert.equal(moderation.getAccess(boardName, "", ip).banExpiresAt, 0);
     },

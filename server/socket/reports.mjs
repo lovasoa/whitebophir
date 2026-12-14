@@ -317,7 +317,7 @@ function handleReportUserMessage(context) {
     reportedName: reported.name,
   });
   // Unestablished reporters also disconnect to discourage drive-by reports.
-  if (actor < UserGroup.SPROUT) context.closeSocket(socket);
+  context.closeSocket(socket);
   const targetSocket = context.getActiveSocket(reported.socketId);
   if (targetSocket && targetSocket !== socket) {
     notifyModerationDisconnectThenClose(targetSocket, context.closeSocket, {

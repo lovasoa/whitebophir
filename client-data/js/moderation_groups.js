@@ -36,7 +36,7 @@ export const USER_GROUPS = Object.freeze({
     rulesKey: "rules_reputation_sprout",
     rateMultiplier: 2,
     activeDays: 2,
-    maxBanDurationMs: 0,
+    maxBanDurationMs: 15 * minute,
   },
   [UserGroup.REGULAR]: {
     emoji: "🌿",
