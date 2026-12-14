@@ -645,9 +645,11 @@ export function createViewportController(Tools) {
   function syncLayoutSize() {
     const dom = getAttachedDom();
     if (!dom) return;
+    // Saved SVG padding can extend beyond the last drawable coordinate.
+    const limit = currentMaxBoardSize();
     const size = getScaledBoardLayoutSize(
-      dom.svg.width.baseVal.value,
-      dom.svg.height.baseVal.value,
+      Math.min(dom.svg.width.baseVal.value, limit),
+      Math.min(dom.svg.height.baseVal.value, limit),
       Tools.viewportState.scale,
       window.innerWidth,
       window.innerHeight,
@@ -660,8 +662,7 @@ export function createViewportController(Tools) {
   }
 
   /**
-   * Root SVG dimensions are the canonical scroll extent. They only grow here;
-   * zoom and page layout are derived from them.
+   * Grow the SVG in board units independently of zoom.
    * @param {number} width
    * @param {number} height
    * @returns {boolean}

@@ -911,6 +911,38 @@ test.describe("single-page interactions", () => {
     expect(position.top).toBeGreaterThan(0);
   });
 
+  test("saved SVG padding cannot scroll past the drawing limit", async ({
+    boardPage,
+    server,
+    page,
+  }) => {
+    const limit = 655360;
+    await server.writeBoard(server.dataPath, "edge-padding", {
+      edge: {
+        id: "edge",
+        tool: "rectangle",
+        x: limit - 300,
+        y: limit - 200,
+        x2: limit,
+        y2: limit,
+        color: "#123456",
+        size: 8,
+      },
+    });
+    await boardPage.gotoBoard("edge-padding");
+    await boardPage.selectTool("pencil");
+
+    for (const scale of [1, 0.5]) {
+      const end = await page.evaluate((zoom) => {
+        window.WBOApp.viewportState.controller.setScale(zoom);
+        window.scrollTo(1e7, 1e7);
+        const root = document.documentElement;
+        return [scrollX + root.clientWidth, scrollY + root.clientHeight];
+      }, scale);
+      expect(end).toEqual([limit * scale, limit * scale]);
+    }
+  });
+
   test("minimum zoom scrollbar reaches the full board end", async ({
     boardPage,
     page,
