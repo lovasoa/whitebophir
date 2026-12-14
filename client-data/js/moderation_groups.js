@@ -97,11 +97,15 @@ export function groupForUser(user) {
   return user.canBan ? UserGroup.MODERATOR : UserGroup.NEW;
 }
 
+/** @param {Group} group */
+export function canModerate(group) {
+  return USER_GROUPS[group].maxBanDurationMs > 0;
+}
+
 /** @param {Group} actor @param {Group} target */
 export function reportAction(actor, target) {
-  if (USER_GROUPS[actor].maxBanDurationMs > 0)
-    return actor > target ? "moderate" : null;
-  return target < UserGroup.SPROUT ? "report" : null;
+  if (!canModerate(actor)) return "report";
+  return actor > target ? "moderate" : null;
 }
 
 /** @param {Group} actor @param {boolean} targetHasIdentity */

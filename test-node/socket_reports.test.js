@@ -220,6 +220,36 @@ test("earned moderation enforces rank and duration without banning others on a s
       assert.deepEqual(moderation.listBans(boardName, now), []);
       assert.equal(regular.socket.client.conn.closeCalls.length, 0);
 
+      const returningSecret = "8".repeat(32);
+      moderation.addBan(
+        boardName,
+        { name: "returning", userSecret: returningSecret, ip: "" },
+        now - day,
+        900_000,
+      );
+      for (const reverse of [false, true]) {
+        const returning = await member(
+          `returning-${reverse}`,
+          1,
+          returningSecret,
+        );
+        const fresh = await member(`fresh-${reverse}`, 1, "9".repeat(32));
+        assert.equal(lastState(returning).group, UserGroup.PREVIOUSLY_BANNED);
+        const [from, to] = reverse ? [fresh, returning] : [returning, fresh];
+        await invoke(from, "report_user", { socketId: to.socket.id });
+        assert.equal(from.socket.client.conn.closeCalls.length, 1);
+        assert.equal(to.socket.client.conn.closeCalls.length, 1);
+      }
+
+      const reporter = await member("reporter", 1, "7".repeat(32));
+      await invoke(reporter, "report_user", { socketId: sprout.socket.id });
+      assert.equal(reporter.socket.client.conn.closeCalls.length, 1);
+      assert.equal(sprout.socket.client.conn.closeCalls.length, 0);
+      assert.equal(
+        mod.emitted.filter(({ event }) => event === "user_reported").length,
+        3,
+      );
+
       assert.equal(lastState(sprout).canBan, true);
       await act(sprout, noCookie, 0);
       assert.equal(noCookie.socket.client.conn.closeCalls.length, 1);

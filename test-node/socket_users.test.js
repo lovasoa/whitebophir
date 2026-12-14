@@ -636,7 +636,7 @@ test("temporary moderators can edit but cannot clear, and grants update every ta
   );
 });
 
-test("report_user ignores canBan targets without disconnecting the moderator", async () => {
+test("report_user logs reports against moderators without disconnecting them", async () => {
   const moderatorSecret = "fdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfd";
   await createSocketScenario(
     {
@@ -670,7 +670,10 @@ test("report_user ignores canBan targets without disconnecting the moderator", a
 
       assert.equal(reporter.socket.client.conn.closeCalls.length, 1);
       assert.equal(moderator.socket.client.conn.closeCalls.length, 0);
-      assert.equal(test.getLastUserReportLog(), null);
+      assert.equal(
+        test.getLastUserReportLog()?.reported_socket,
+        moderator.socket.id,
+      );
     },
   );
 });

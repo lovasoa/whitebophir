@@ -2,8 +2,8 @@ import observability from "../observability/index.mjs";
 import { privateInfoKind } from "../../client-data/tools/text/personal_information.js";
 import {
   banDurationLimit,
+  canModerate,
   reportAction,
-  USER_GROUPS,
   UserGroup,
 } from "../../client-data/js/moderation_groups.js";
 import {
@@ -211,12 +211,14 @@ function handleReportUserMessage(context) {
     moderation,
   );
   const actor = permissions.group();
-  const canModerate = USER_GROUPS[actor].maxBanDurationMs > 0;
   if (!permissions.canReport()) {
     ignoreReportedUser("blocked_reporter_ignored");
     return;
   }
-  const message = validateReportUserPayload(context.message, canModerate);
+  const message = validateReportUserPayload(
+    context.message,
+    canModerate(actor),
+  );
   if (!message) {
     ignoreReportedUser("invalid_report_ignored");
     return;
@@ -233,7 +235,7 @@ function handleReportUserMessage(context) {
     (reporter.userSecret !== "" && reporter.userSecret === reported.userSecret);
   if (selfTarget) {
     ignoreReportedUser("self_report_ignored");
-    if (canModerate) {
+    if (canModerate(actor)) {
       logger.warn("user.ban_skipped_self_report", {
         board: boardName,
         reporter_socket: reporter.socketId,
@@ -258,7 +260,6 @@ function handleReportUserMessage(context) {
   ).group();
   const action = reportAction(actor, target);
   if (action === null) {
-    if (!canModerate) context.closeSocket(socket);
     ignoreReportedUser("protected_report_ignored");
     logger.warn("user.report_skipped_protected_target", {
       board: boardName,
@@ -318,6 +319,8 @@ function handleReportUserMessage(context) {
   });
   // Unestablished reporters also disconnect to discourage drive-by reports.
   context.closeSocket(socket);
+  // New and previously banned users are peers regardless of their badge.
+  if (canModerate(target)) return;
   const targetSocket = context.getActiveSocket(reported.socketId);
   if (targetSocket && targetSocket !== socket) {
     notifyModerationDisconnectThenClose(targetSocket, context.closeSocket, {
