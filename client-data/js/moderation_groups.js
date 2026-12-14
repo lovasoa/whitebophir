@@ -107,11 +107,3 @@ export function reportAction(actor, target) {
   if (!canModerate(actor)) return "report";
   return actor > target ? "moderate" : null;
 }
-
-/** @param {Group} actor @param {boolean} targetHasIdentity */
-export function banDurationLimit(actor, targetHasIdentity) {
-  // Earned moderators ban the target's cookie. An IP ban could affect peers or superiors.
-  return actor === UserGroup.MODERATOR || targetHasIdentity
-    ? USER_GROUPS[actor].maxBanDurationMs
-    : 0;
-}

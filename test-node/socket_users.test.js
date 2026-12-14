@@ -1,3 +1,4 @@
+const { UserGroup } = require("../client-data/js/moderation_groups.js");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -330,8 +331,6 @@ test("a nickname updates the same cookie on other boards without changing identi
       };
       await invoke(first, "set_nickname", { nickname: "fеrn" }, ack);
       assert.deepEqual(reply, { ok: false, reason: "invalid" });
-      await invoke(stranger, "set_nickname", { nickname: "fern" }, ack);
-      assert.deepEqual(reply, { ok: false, reason: "unavailable" });
       await invoke(first, "set_nickname", { nickname: "e\u0301loi" }, ack);
       assert.deepEqual(reply, { ok: true });
       const update = getRequiredValue(
@@ -2740,6 +2739,7 @@ test("blocked users cannot report or disconnect other users", async () => {
         { userSecret: blockedSecret, ip: blockedIp, name: "Blocked user" },
         Date.now(),
         900_000,
+        UserGroup.MODERATOR,
       );
       const moderator = await connect({
         id: "socket-blocked-report-mod",

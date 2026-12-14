@@ -155,7 +155,7 @@ test("moderation accepts every dialog rule and duration with the reason intact",
   );
 });
 
-test("earned moderation enforces rank and duration without banning others on a shared IP", async () => {
+test("earned moderation enforces rank and duration on a shared IP", async () => {
   await createSocketScenario(
     {
       ...scenario,
@@ -185,7 +185,7 @@ test("earned moderation enforces rank and duration without banning others on a s
       const regularPeer = await member("regular-peer", 10, "3".repeat(32));
       const oldTimer = await member("old-timer", 100, "4".repeat(32));
       const novice = await member("novice", 1, "5".repeat(32));
-      const noCookie = await connect({ id: "no-cookie", remoteAddress: ip });
+      const warned = await member("warned", 1, "b".repeat(32));
       const mod = await member("moderator", 0, moderatorSecret);
       const otherMod = await member("temporary-moderator", 0, "6".repeat(32));
       await invoke(mod, "set_temporary_moderator", {
@@ -209,11 +209,10 @@ test("earned moderation enforces rank and duration without banning others on a s
           banDurationMs,
           moderationRule: "spam",
         });
-      for (const target of [regularPeer, oldTimer, mod, noCookie])
+      for (const target of [regularPeer, oldTimer, mod])
         await act(regular, target, 1_800_000);
       await act(sprout, regular, 0);
       await act(sprout, novice, 1_800_000);
-      await act(sprout, noCookie, 900_000);
       await act(regular, sprout, day);
       await act(oldTimer, regular, 7 * day);
       await act(mod, otherMod, day);
@@ -226,6 +225,7 @@ test("earned moderation enforces rank and duration without banning others on a s
         { name: "returning", userSecret: returningSecret, ip: "" },
         now - day,
         900_000,
+        UserGroup.MODERATOR,
       );
       for (const reverse of [false, true]) {
         const returning = await member(
@@ -251,19 +251,25 @@ test("earned moderation enforces rank and duration without banning others on a s
       );
 
       assert.equal(lastState(sprout).canBan, true);
-      await act(sprout, noCookie, 0);
-      assert.equal(noCookie.socket.client.conn.closeCalls.length, 1);
+      await act(sprout, warned, 0);
+      assert.equal(warned.socket.client.conn.closeCalls.length, 1);
       await act(sprout, novice, 900_000);
       assert.equal(sprout.socket.client.conn.closeCalls.length, 0);
       assert.equal(novice.socket.client.conn.closeCalls.length, 1);
+
+      assert.equal(lastState(sprout).canBan, true);
+      assert.equal(lastState(regular).canBan, true);
+      const newIdentity = await member("new-identity", 1, "c".repeat(32));
+      assert.equal(lastState(newIdentity).canReport, false);
 
       await act(regular, sprout, 1_800_000);
       assert.equal(sprout.socket.client.conn.closeCalls.length, 1);
       assert.equal(lastState(sprout).group, UserGroup.PREVIOUSLY_BANNED);
       assert.equal(lastState(sprout).canReport, false);
+      assert.equal(lastState(regularPeer).canBan, true);
       await act(oldTimer, regular, day);
       assert.equal(regular.socket.client.conn.closeCalls.length, 1);
-      assert.equal(lastState(regularPeer).canBan, true);
+      assert.equal(lastState(regularPeer).canBan, false);
       assert.equal(lastState(oldTimer).canBan, true);
       const bans = moderation.listBans(boardName, now);
       assert.deepEqual(
@@ -272,7 +278,6 @@ test("earned moderation enforces rank and duration without banning others on a s
           .sort((a, b) => a - b),
         [900_000, 1_800_000, day],
       );
-      assert.equal(moderation.getAccess(boardName, "", ip).banExpiresAt, 0);
     },
   );
 });

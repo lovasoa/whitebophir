@@ -1,3 +1,7 @@
+import {
+  generateUserSecret,
+  USER_SECRET_COOKIE_NAME,
+} from "../server/auth/user_secret_cookie.mjs";
 import * as fsp from "node:fs/promises";
 import { Session } from "node:inspector";
 import * as os from "node:os";
@@ -102,7 +106,10 @@ function createBenchmarkSocket(boardName, socketId) {
     rooms: new Set(),
     client: {
       request: {
-        headers: { "user-agent": "benchmark" },
+        headers: {
+          "user-agent": "benchmark",
+          cookie: `${USER_SECRET_COOKIE_NAME}=${generateUserSecret()}`,
+        },
         socket: { remoteAddress: "127.0.0.1" },
       },
     },

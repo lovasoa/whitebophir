@@ -35,7 +35,7 @@ test("the private moderation database retains exact decisions across reopen", as
     let store = openModerationStore(historyDir);
     const now = 1000;
     store.recordConnection("Board", first.userSecret, first.ip, now - 1);
-    store.addBan("Board", first, now, 5000);
+    store.addBan("Board", first, now, 5000, UserGroup.MODERATOR);
     store.setTemporaryModerator("Board", second.userSecret, 7000);
     const bans = store.listBans("board", now);
     store.close();
@@ -50,7 +50,7 @@ test("the private moderation database retains exact decisions across reopen", as
         "delete",
       );
       assert.equal(db.prepare("PRAGMA synchronous").get()?.synchronous, 3);
-      assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 4);
+      assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 5);
       for (const [table, userSecret] of Object.entries({
         bans: first.userSecret,
         temporary_moderator_grants: second.userSecret,
@@ -123,11 +123,13 @@ test("nicknames use change time independently of activity and preserve existing 
     const secret = first.userSecret;
     const now = 100_000;
     const year = USER_SECRET_MAX_AGE_SECONDS * 1000;
-    initial.addBan("board", first, now, year);
+    initial.addBan("board", first, now, year, UserGroup.MODERATOR);
     initial.setTemporaryModerator("other", secret, now + year);
     initial.close();
     const db = new DatabaseSync(path.join(historyDir, "state", "wbo.sqlite"));
-    db.exec("DROP TABLE nicknames; PRAGMA user_version = 3;");
+    db.exec(
+      "DROP TABLE nicknames; ALTER TABLE bans DROP COLUMN issuer_group; PRAGMA user_version = 3;",
+    );
     const store = createModerationStore(db);
     try {
       assert.equal(
@@ -181,12 +183,39 @@ test("nicknames use change time independently of activity and preserve existing 
   });
 });
 
+test("a longer ban from a peer on the same IP cannot extend a higher rank’s ban", () => {
+  const store = createModerationStore(new DatabaseSync(":memory:"));
+  try {
+    const { userSecret, ip } = second;
+    const now = 3 * day;
+    store.recordConnection("board", userSecret, ip, day);
+    store.recordConnection("board", userSecret, ip, 2 * day);
+    store.addBan("board", first, now, 900_000, UserGroup.SPROUT);
+    store.addBan("board", first, now, 60_000, UserGroup.REGULAR);
+    const access = store.getAccess("board", userSecret, ip, true);
+    assert.equal(access.reputation, UserGroup.SPROUT);
+    assert.equal(access.banExpiresAt, now + 60_000);
+    assert.equal(
+      store.getAccess("board", first.userSecret, "", true).banExpiresAt,
+      now + 900_000,
+    );
+  } finally {
+    store.close();
+  }
+});
+
 test("revoking a ban preserves other decisions for the same cookie or IP", () => {
   const store = createModerationStore(new DatabaseSync(":memory:"));
   try {
-    store.addBan("board", first, 1000, 5000);
-    store.addBan("board", second, 2000, 5000);
-    store.addBan("board", { ...first, ip: "" }, 3000, 1000);
+    store.addBan("board", first, 1000, 5000, UserGroup.MODERATOR);
+    store.addBan("board", second, 2000, 5000, UserGroup.MODERATOR);
+    store.addBan(
+      "board",
+      { ...first, ip: "" },
+      3000,
+      1000,
+      UserGroup.MODERATOR,
+    );
     const [laterCookieBan, newerIpBan, olderBan] = store.listBans(
       "board",
       3000,
@@ -341,7 +370,7 @@ test("only distinct connection dates since the last ban ended count toward reput
     assert.equal(group(first.userSecret, "other"), UserGroup.NEW);
     assert.equal(visit(start, ""), false);
     const banStart = nextVisit + 2000;
-    store.addBan("board", first, banStart, day);
+    store.addBan("board", first, banStart, day, UserGroup.MODERATOR);
     assert.equal(group(), UserGroup.PREVIOUSLY_BANNED);
     assert.equal(group(second.userSecret), UserGroup.NEW);
     assert.equal(visit(banStart + 1000), false);

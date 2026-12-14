@@ -114,6 +114,7 @@ test("old timer coverage follows ban expiry, grant expiry and disconnects", asyn
         { userSecret: "", ip: oldTimerIp, name: "Shared address" },
         now,
         durationMs,
+        UserGroup.MODERATOR,
       );
       const oldTimer = await connect({
         id: "old-timer",

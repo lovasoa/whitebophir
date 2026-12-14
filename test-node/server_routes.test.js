@@ -146,6 +146,7 @@ function seedBan(historyDir, board, userSecret) {
       { userSecret, ip: "", name: "Banned visitor" },
       Date.now(),
       900_000,
+      UserGroup.MODERATOR,
     );
   } finally {
     moderation.close();

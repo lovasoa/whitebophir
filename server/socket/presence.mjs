@@ -111,7 +111,7 @@ export function hasModerationCoverage(boardName) {
 
 /** @param {string} userSecret */
 function buildUserId(userSecret) {
-  return buildPronounceableName(userSecret || "anonymous", 2, 3);
+  return buildPronounceableName(userSecret, 2, 3);
 }
 
 /**
@@ -229,9 +229,7 @@ function serializeBoardUser(user, self = false) {
     userId: user.userId,
     name: user.name,
     networkWord: user.networkWord,
-    ...(self
-      ? { nickname: user.nickname, nicknameEditable: user.userSecret !== "" }
-      : {}),
+    ...(self ? { nickname: user.nickname, nicknameEditable: true } : {}),
     color: user.color,
     size: user.size,
     lastTool: user.lastTool,
@@ -241,7 +239,6 @@ function serializeBoardUser(user, self = false) {
     canClear: user.canClear,
     canBan: user.canBan,
     group: user.group,
-    ...(user.userSecret ? {} : { hasIdentity: false }),
     canGrantTemporaryModerator: user.canGrantTemporaryModerator,
   };
 }

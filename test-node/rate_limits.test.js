@@ -117,7 +117,7 @@ test("general rate limit closes the socket when exceeded", async () => {
   );
 });
 
-test("cookieless users share an allowance across boards on one IP", async () => {
+test("the same identity shares an allowance across boards and IPs", async () => {
   await withSocketConfig(
     {
       GENERAL_RATE_LIMITS: { limit: 1, periodMs: 10_000, overrides: {} },
@@ -131,8 +131,8 @@ test("cookieless users share an allowance across boards on one IP", async () => 
       });
       const second = createSocket({
         id: "socket-general-shared-2",
-        headers: { "user-agent": "test-agent" },
-        remoteAddress: "203.0.113.20",
+        headers: first.socket.client.request.headers,
+        remoteAddress: "203.0.113.21",
         query: { board: "shared-limit-b" },
       });
       await sockets.__test.handleSocketConnection(

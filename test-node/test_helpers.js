@@ -1,3 +1,7 @@
+const {
+  generateUserSecret,
+  USER_SECRET_COOKIE_NAME,
+} = require("../server/auth/user_secret_cookie.mjs");
 const http = require("node:http");
 const net = require("node:net");
 const fs = require("node:fs/promises");
@@ -181,7 +185,10 @@ function createSocket(options) {
     rooms: new Set(),
     client: {
       request: {
-        headers: settings.headers || {},
+        headers: {
+          cookie: `${USER_SECRET_COOKIE_NAME}=${generateUserSecret()}`,
+          ...settings.headers,
+        },
         socket: { remoteAddress: settings.remoteAddress || "127.0.0.1" },
       },
       conn: {
