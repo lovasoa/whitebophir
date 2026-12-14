@@ -503,6 +503,7 @@ dialog.wbo-native-dialog::backdrop {
 }
 
 #board[data-viewport-managed="true"] {
+  overflow: clip;
   position: relative;
 }
 
