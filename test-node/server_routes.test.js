@@ -722,6 +722,24 @@ test("server preserves an incoming request id header", async () => {
   ]);
 });
 
+test("server rejects invalid origins and continues serving pages", async () => {
+  const dirs = await createServerDirs();
+  const app = await createTestServer(
+    createServerConfig(dirs, { WEBROOT: CLIENT_WEBROOT }),
+  );
+  try {
+    const invalid = await request(app, "/rules", {
+      Host: "user@example.test",
+    });
+    assert.equal(invalid.statusCode, 400);
+    assert.match(invalid.body, /<html\b/);
+    assert.doesNotMatch(invalid.body, /example\.test/);
+    assert.equal((await request(app, "/rules")).statusCode, 200);
+  } finally {
+    await closeServer(app);
+  }
+});
+
 test("server rejects malformed double-slash request targets with 400", async () => {
   const dirs = await createServerDirs();
 

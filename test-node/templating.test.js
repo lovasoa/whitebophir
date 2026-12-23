@@ -5,6 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { createConfig } = require("./test_helpers.js");
 const { Template } = require("../server/http/templating.mjs");
+const { requestOrigin } = require("../server/http/request_url.mjs");
 
 /**
  * @param {object} [configOverrides]
@@ -16,6 +17,20 @@ async function createTemplate(configOverrides = {}) {
   await fs.writeFile(templatePath, "{{baseUrl}}", "utf8");
   return new Template(templatePath, createConfig(configOverrides));
 }
+
+test("requestOrigin rejects invalid ports and preserves IPv6 authorities", () => {
+  /** @param {string} host */
+  const originFor = (host) =>
+    requestOrigin(
+      /** @type {import("node:http").IncomingMessage} */ (
+        /** @type {unknown} */ ({ headers: { host }, socket: {} })
+      ),
+      false,
+    );
+
+  assert.equal(originFor("example.test:65536"), null);
+  assert.equal(originFor("[::1]:8080"), "http://[::1]:8080");
+});
 
 test("Template.parameters uses the first forwarded host and proto values when behind a trusted proxy", async () => {
   const template = await createTemplate({

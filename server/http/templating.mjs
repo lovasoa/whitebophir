@@ -17,7 +17,7 @@ import {
 import { trustsForwardedHeaders } from "../socket/policy.mjs";
 import { createClientConfiguration } from "./client_configuration.mjs";
 import { startCompressedResponse } from "./compression.mjs";
-import { parseRequestUrl } from "./request_url.mjs";
+import { parseRequestUrl, requestOrigin } from "./request_url.mjs";
 
 /** @typedef {{[name: string]: string}} TranslationDictionary */
 /** @typedef {{[language: string]: TranslationDictionary}} TranslationMap */
@@ -153,22 +153,6 @@ function pickLanguage(supportedLanguages, acceptedLanguages) {
     }
   }
   return undefined;
-}
-
-/**
- * @param {TemplateRequest} req
- * @param {boolean} trustForwarded
- * @returns {string}
- */
-function findBaseUrl(req, trustForwarded) {
-  const proto =
-    (trustForwarded && firstHeaderValue(req.headers["x-forwarded-proto"])) ||
-    ("encrypted" in req.socket && req.socket.encrypted ? "https" : "http");
-  const host =
-    (trustForwarded && firstHeaderValue(req.headers["x-forwarded-host"])) ||
-    firstHeaderValue(req.headers.host) ||
-    "localhost";
-  return `${proto}://${host}`;
 }
 
 /**
@@ -333,8 +317,8 @@ class Template extends StaticTemplate {
       findPathPrefix(parsedUrl.pathname) ||
       this.serverConfig.BASE_PATH.slice(1);
     const baseUrl =
-      findBaseUrl(request, trustsForwardedHeaders(this.serverConfig)) +
-      (prefix ? `/${prefix}/` : "");
+      (requestOrigin(request, trustsForwardedHeaders(this.serverConfig)) ??
+        "http://localhost") + (prefix ? `/${prefix}/` : "");
     const moderator = isModerator;
     return {
       baseUrl,
