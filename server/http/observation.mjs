@@ -238,7 +238,7 @@ function requestTraceAttributes(fields) {
  * @param {ServerConfig} config
  * @returns {{
  *   requestId: string,
- *   run: (fn: () => void | Promise<void>) => void,
+ *   run: (fn: () => Promise<void>) => Promise<void>,
  *   setRoute: (route: string) => void,
  *   noteError: (error: unknown) => void,
  *   annotate: (fields: {[key: string]: unknown}) => void,

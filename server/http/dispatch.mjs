@@ -1,12 +1,17 @@
 import * as jwtauth from "../auth/jwt.mjs";
 import observability from "../observability/index.mjs";
+import { trustsForwardedHeaders } from "../socket/policy.mjs";
 import { badRequest } from "./boundary_errors.mjs";
 import {
   observeRequest,
   requestErrorStatusCode,
   serveError,
 } from "./observation.mjs";
-import { publicPath, validateRequestUrl } from "./request_url.mjs";
+import {
+  publicPath,
+  requestOrigin,
+  validateRequestUrl,
+} from "./request_url.mjs";
 
 const { logger } = observability;
 
@@ -115,33 +120,45 @@ function routePublicUrl(config, url) {
 function routeHttpRequests(routes) {
   return function handleHttpRequest({ request, response, runtime }) {
     const observed = observeRequest(request, response, runtime.config);
-    observed.run(async function dispatchObservedHttpRequest() {
-      try {
-        const parsedUrlResult = validateRequestUrl(request.url);
-        if (parsedUrlResult.ok === false) {
-          throw badRequest(parsedUrlResult.reason);
+    const dispatched = observed.run(
+      async function dispatchObservedHttpRequest() {
+        try {
+          if (!requestOrigin(request, trustsForwardedHeaders(runtime.config))) {
+            throw badRequest("invalid_request_origin");
+          }
+          const parsedUrlResult = validateRequestUrl(request.url);
+          if (parsedUrlResult.ok === false) {
+            throw badRequest(parsedUrlResult.reason);
+          }
+          const url = parsedUrlResult.value;
+          const publicUrl = routePublicUrl(runtime.config, url);
+          const { route, params } = matchHttpRoute(routes, url);
+          observed.setRoute(route.routeName);
+          if (route.access === "user") {
+            jwtauth.checkUserPermission(url, runtime.config);
+          }
+          await route.handler(
+            /** @type {HttpRouteContext} */ ({
+              request,
+              response,
+              runtime,
+              observed,
+              url,
+              publicUrl,
+              params,
+            }),
+          );
+        } catch (error) {
+          handleRouteError(error, request, response, runtime, observed);
         }
-        const url = parsedUrlResult.value;
-        const publicUrl = routePublicUrl(runtime.config, url);
-        const { route, params } = matchHttpRoute(routes, url);
-        observed.setRoute(route.routeName);
-        if (route.access === "user") {
-          jwtauth.checkUserPermission(url, runtime.config);
-        }
-        await route.handler(
-          /** @type {HttpRouteContext} */ ({
-            request,
-            response,
-            runtime,
-            observed,
-            url,
-            publicUrl,
-            params,
-          }),
-        );
-      } catch (error) {
-        handleRouteError(error, request, response, runtime, observed);
-      }
+      },
+    );
+    void dispatched.catch((error) => {
+      logger.error("http.error_response_failed", {
+        request_id: observed.requestId,
+        error,
+      });
+      response.destroy();
     });
   };
 }

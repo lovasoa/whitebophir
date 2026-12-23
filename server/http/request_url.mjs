@@ -1,6 +1,45 @@
 const REQUEST_URL_BASE = "http://wbo";
 
 /**
+ * @param {string | string[] | undefined} header
+ * @returns {string | undefined}
+ */
+function firstForwardedValue(header) {
+  const value = Array.isArray(header) ? header[0] : header;
+  return value?.split(",", 1)[0]?.trim();
+}
+
+/**
+ * Resolve the public origin used in HTML links. A null result means the
+ * selected headers did not describe an HTTP(S) origin.
+ *
+ * @param {import("node:http").IncomingMessage} request
+ * @param {boolean} trustForwarded
+ * @returns {string | null}
+ */
+export function requestOrigin(request, trustForwarded) {
+  const protocol = (
+    (trustForwarded &&
+      firstForwardedValue(request.headers["x-forwarded-proto"])) ||
+    ("encrypted" in request.socket && request.socket.encrypted
+      ? "https"
+      : "http")
+  ).toLowerCase();
+  const host =
+    (trustForwarded &&
+      firstForwardedValue(request.headers["x-forwarded-host"])) ||
+    (request.headers.host ?? "localhost");
+  if (
+    (protocol !== "http" && protocol !== "https") ||
+    !host ||
+    /[\s,/\\?#@]/u.test(host)
+  ) {
+    return null;
+  }
+  return URL.parse(`${protocol}://${host}`)?.origin ?? null;
+}
+
+/**
  * @template T
  * @typedef {{ok: true, value: T} | {ok: false, reason: string}} ParseResult
  */
