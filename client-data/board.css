@@ -689,6 +689,7 @@ select {
 }
 
 .board-rules-link:focus-visible,
+.board-report:focus-visible,
 .board-notice :is(a, button):focus-visible {
   outline: 2px solid var(--board-accent-strong);
   outline-offset: 2px;
@@ -887,13 +888,16 @@ select {
 
 .connected-users-footer {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   padding: 1px 4px;
   border-top: 1px solid var(--board-control-border);
 }
 
-.board-rules-link {
+.board-rules-link,
+.board-report {
   display: inline-flex;
+  flex: 0 0 24px;
   align-items: center;
   justify-content: center;
   width: 24px;
@@ -912,8 +916,33 @@ select {
   forced-color-adjust: preserve-parent-color;
 }
 
-.board-rules-link:hover {
+.board-rules-link:hover,
+.board-report:hover:not(:disabled) {
   background: var(--board-control-bg-active);
+}
+
+#boardReportFeedback {
+  margin-inline-end: auto;
+  font-size: 12px;
+}
+
+.board-report {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.board-report[hidden] {
+  display: none;
+}
+
+.board-report:disabled:not(.connected-user-report-latched) {
+  opacity: 0.45;
+}
+
+.board-report:disabled {
+  cursor: default;
 }
 
 .active-bans-section {

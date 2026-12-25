@@ -1,3 +1,8 @@
+import {
+  consumeFixedWindowRateLimit,
+  isRateLimitStateStale,
+} from "../../client-data/js/rate_limit_common.js";
+import { fingerprintUserId } from "../auth/user_secret_cookie.mjs";
 import observability from "../observability/index.mjs";
 import { privateInfoKind } from "../../client-data/tools/text/personal_information.js";
 import {
@@ -14,6 +19,11 @@ import {
   ModerationDisconnectSources,
   SocketEvents,
 } from "../../client-data/js/socket_events.js";
+import {
+  capToMaxSize,
+  pruneStaleEntries,
+  touchExisting,
+} from "./bounded_state_map.mjs";
 import { getBoardUser, getBoardUserMap } from "./presence.mjs";
 import { boardPermissionsForSocket } from "./policy.mjs";
 
@@ -21,7 +31,7 @@ const { logger, tracing } = observability;
 const MODERATION_DISCONNECT_CLOSE_TIMEOUT_MS = 150;
 
 /** @import { AppSocket, ModerationDisconnectPayload, ModerationDisconnectSource, ModerationStore, ReportUserPayload, ServerConfig } from "../../types/server-runtime.d.ts" */
-/** @import { UserReportedPayload } from "../../types/app-runtime.d.ts" */
+/** @import { ReportBoardAck, UserReportedPayload } from "../../types/app-runtime.d.ts" */
 /** @import { BoardUser } from "./presence.mjs" */
 /** @typedef {{board: string, reporter_socket: string, reported_socket: string, reporter_ip: string, reported_ip: string, reporter_user_agent: string, reported_user_agent: string, reporter_language: string, reported_language: string, reporter_name: string, reported_name: string, banned: boolean}} UserReportLog */
 /** @typedef {(socketId: string) => AppSocket | undefined} GetActiveSocket */
@@ -30,6 +40,94 @@ const MODERATION_DISCONNECT_CLOSE_TIMEOUT_MS = 150;
 
 /** @type {UserReportLog | null} */
 let lastUserReportLog = null;
+
+const BOARD_REPORT_WINDOW_MS = 60 * 60 * 1000;
+/** @type {Map<string, ReturnType<typeof consumeFixedWindowRateLimit>>} */
+const boardReportsByIdentity = new Map();
+/** @type {Map<string, ReturnType<typeof consumeFixedWindowRateLimit>>} */
+const boardReportsByIp = new Map();
+
+/**
+ * Reporting budgets span boards and reconnects. Unlike drawing limits,
+ * exceeding one only rejects the report.
+ * @param {typeof boardReportsByIdentity} map
+ * @param {string} key
+ * @param {number} limit
+ * @param {number} now
+ */
+function consumeBoardReportBudget(map, key, limit, now) {
+  const previous = touchExisting(map, key);
+  if (!previous) {
+    pruneStaleEntries(
+      map,
+      (state) => isRateLimitStateStale(state, BOARD_REPORT_WINDOW_MS, now),
+      16,
+    );
+  }
+  const state = consumeFixedWindowRateLimit(
+    previous,
+    1,
+    BOARD_REPORT_WINDOW_MS,
+    now,
+  );
+  map.set(key, state);
+  capToMaxSize(map, 4096);
+  return state.count <= limit;
+}
+
+/**
+ * @param {Pick<ReportUserContext, "socket" | "boardName" | "message" | "config" | "moderation" | "now">} context
+ * @returns {ReportBoardAck}
+ */
+export function handleReportBoardMessage({
+  socket,
+  boardName,
+  message,
+  config,
+  moderation,
+  now,
+}) {
+  if (
+    !message ||
+    typeof message !== "object" ||
+    Array.isArray(message) ||
+    Object.keys(message).length !== 1 ||
+    !Object.prototype.hasOwnProperty.call(message, "moderationRule") ||
+    !("moderationRule" in message) ||
+    typeof message.moderationRule !== "string" ||
+    !MODERATION_RULE_IDS.has(message.moderationRule)
+  ) {
+    return { ok: false, reason: "invalid" };
+  }
+  const reporter = getBoardUser(boardName, socket.id);
+  if (
+    !socket.rooms.has(boardName) ||
+    !reporter ||
+    !boardPermissionsForSocket(
+      config,
+      boardName,
+      socket,
+      moderation,
+      true,
+    ).canReport()
+  ) {
+    return { ok: false, reason: "unavailable" };
+  }
+  const identity = fingerprintUserId(reporter.userSecret)?.toString("hex");
+  if (!identity) return { ok: false, reason: "unavailable" };
+  if (
+    !consumeBoardReportBudget(boardReportsByIdentity, identity, 3, now) ||
+    !consumeBoardReportBudget(boardReportsByIp, reporter.ip, 20, now)
+  ) {
+    return { ok: false, reason: "rate_limited" };
+  }
+  // The operator needs the canonical board name, never a URL or viewer credentials.
+  logger.warn("board.reported", {
+    board: boardName,
+    moderationRule: message.moderationRule,
+  });
+  return { ok: true };
+}
 
 /**
  * Reject shapes and values the current role's UI cannot send.
@@ -331,6 +429,8 @@ function getLastUserReportLog() {
  */
 function resetSocketReports() {
   lastUserReportLog = null;
+  boardReportsByIdentity.clear();
+  boardReportsByIp.clear();
 }
 
 export { getLastUserReportLog, handleReportUserMessage, resetSocketReports };

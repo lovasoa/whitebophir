@@ -10,6 +10,7 @@ export const SocketEvents = Object.freeze({
   MODERATION_DISCONNECT: "moderation_disconnect",
   MUTATION_REJECTED: "mutation_rejected",
   RATE_LIMITED: "rate-limited",
+  REPORT_BOARD: "report_board",
   REPORT_USER: "report_user",
   SET_NICKNAME: "set_nickname",
   SET_TEMPORARY_MODERATOR: "set_temporary_moderator",

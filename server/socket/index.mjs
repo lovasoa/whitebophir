@@ -64,6 +64,7 @@ import {
 } from "./replay.mjs";
 import {
   getLastUserReportLog as getLastSocketUserReportLog,
+  handleReportBoardMessage,
   handleReportUserMessage,
   resetSocketReports,
 } from "./reports.mjs";
@@ -919,6 +920,24 @@ async function handleSocketConnection(socket, config, moderation) {
           ),
         },
         handleBroadcastWrite,
+      );
+    },
+  );
+
+  onSocketEvent(
+    socket,
+    SocketEvents.REPORT_BOARD,
+    (/** @type {unknown} */ message, /** @type {unknown} */ ack) => {
+      if (typeof ack !== "function") return;
+      ack(
+        handleReportBoardMessage({
+          socket,
+          boardName,
+          message,
+          config,
+          moderation,
+          now: Date.now(),
+        }),
       );
     },
   );

@@ -271,11 +271,18 @@ function normalizeBoardName(boardName) {
  * @param {string} boardName
  * @param {AppSocket} socket
  * @param {Pick<ModerationStore, "getAccess">} moderation
+ * @param {boolean} [fresh] Revalidate the JWT and moderation state for sensitive actions.
  * @returns {SocketBoardPermissions}
  */
-function boardPermissionsForSocket(config, boardName, socket, moderation) {
+function boardPermissionsForSocket(
+  config,
+  boardName,
+  socket,
+  moderation,
+  fresh = false,
+) {
   const current = socket.boardPermissionContext;
-  if (current?.boardName === boardName) return current.permissions;
+  if (!fresh && current?.boardName === boardName) return current.permissions;
 
   const userSecret = getSocketUserSecret(socket);
   const ip = resolveClientIpSafe(config, socket);
@@ -294,6 +301,7 @@ function boardPermissionsForSocket(config, boardName, socket, moderation) {
         withReputation,
       )),
   });
+  if (fresh) return permissions;
   socket.boardPermissionContext = {
     boardName,
     permissions,

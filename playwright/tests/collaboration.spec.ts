@@ -893,6 +893,7 @@ test.describe("collaboration and rate limiting", () => {
             "#connectedUsersList .connected-user-report:not([hidden])",
           ),
         ).toHaveCount(0);
+        await expect(targetPage.locator("#reportBoard")).toBeHidden();
       } finally {
         await targetContext.close();
       }

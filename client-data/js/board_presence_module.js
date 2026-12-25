@@ -86,6 +86,8 @@ export class PresenceModule {
     this.renderedBans = /** @type {ActiveBan[] | null} */ (null);
     this.renderedCanUnban = false;
     this.panelOpen = false;
+    this.boardReportPending = false;
+    this.boardReported = false;
     this.renderScheduled = false;
     this.scheduleActivityRender = () => this.schedulePresenceRender(false);
     /** @type {number | null} */
@@ -339,6 +341,89 @@ export class PresenceModule {
       this.updateConnectedUsersFromActivity(undefined, message, socketId);
   }
 
+  syncBoardReportButton() {
+    const button = /** @type {HTMLButtonElement | null} */ (
+      document.getElementById("reportBoard")
+    );
+    if (!button) return;
+    const Tools = this.getTools();
+    const socket = Tools.connection.socket;
+    button.hidden = !Tools.access.canReport;
+    button.disabled =
+      this.boardReported ||
+      this.boardReportPending ||
+      !socket?.connected ||
+      !socket.id ||
+      !this.users.has(socket.id);
+    button.classList.toggle(
+      "connected-user-report-latched",
+      this.boardReported,
+    );
+    const label = Tools.i18n.t(
+      this.boardReported ? "report_sent" : "report_board",
+    );
+    button.title = label;
+    button.setAttribute("aria-label", label);
+  }
+
+  async reportBoard() {
+    const Tools = this.getTools();
+    const button = /** @type {HTMLButtonElement | null} */ (
+      document.getElementById("reportBoard")
+    );
+    const feedback = document.getElementById("boardReportFeedback");
+    if (!button || !feedback || !Tools.access.canReport || button.disabled)
+      return;
+    const socket = Tools.connection.socket;
+    if (!socket?.connected) return;
+    const socketId = socket.id;
+    this.boardReportPending = true;
+    feedback.textContent = "";
+    this.syncBoardReportButton();
+    try {
+      const selection = await Tools.ui.showActionDialog({
+        title: Tools.i18n.t("report_board"),
+        message: Tools.i18n.t("report_board_message"),
+        sections: [moderationRuleSection(Tools)],
+        cancelLabel: Tools.i18n.t("Cancel"),
+        link: {
+          label: Tools.i18n.t("community_rules_link"),
+          href: "../rules",
+        },
+      });
+      if (selection === null) return;
+      if (
+        !socket.connected ||
+        socket !== Tools.connection.socket ||
+        socket.id !== socketId ||
+        !Tools.access.canReport
+      ) {
+        feedback.textContent = Tools.i18n.t("report_failed");
+        return;
+      }
+      const result = await socket
+        .timeout(5000)
+        .emitWithAck(SocketEvents.REPORT_BOARD, {
+          moderationRule: String(selection.value),
+        });
+      this.boardReported = result?.ok === true;
+      feedback.textContent = Tools.i18n.t(
+        this.boardReported
+          ? "report_sent"
+          : result?.ok === false && result.reason === "rate_limited"
+            ? "slow_down_briefly"
+            : "report_failed",
+      );
+    } catch {
+      feedback.textContent = Tools.i18n.t("report_failed");
+    } finally {
+      this.boardReportPending = false;
+      this.syncBoardReportButton();
+      if (this.panelOpen && !button.hidden && !button.disabled)
+        button.focus({ preventScroll: true });
+    }
+  }
+
   initConnectedUsersUI() {
     const Tools = this.getTools();
     const toggle = document.getElementById("connectedUsersToggle");
@@ -358,12 +443,18 @@ export class PresenceModule {
         panel,
         isOpen: () => this.panelOpen,
         open: () => this.setConnectedUsersPanelOpen(true),
-        close: () => this.setConnectedUsersPanelOpen(false),
+        close: () => {
+          // The modal moves focus outside the panel. Keep its report feedback visible.
+          if (!this.boardReportPending) this.setConnectedUsersPanelOpen(false);
+        },
         closeOnBlurFrom: toggle,
         restoreFocusElement: toggle,
       });
       toggle.addEventListener("click", () => {
         panelController.toggle();
+      });
+      document.getElementById("reportBoard")?.addEventListener("click", () => {
+        void this.reportBoard();
       });
     }
     this.renderConnectedUsers();
@@ -498,6 +589,7 @@ function syncConnectedUsersSummary(
     presence.setConnectedUsersPanelOpen(false);
   }
   syncConnectedUsersToggleLabel(Tools, userCount);
+  presence.syncBoardReportButton();
 }
 
 const CONNECTED_USER_RING_MIN_WIDTH = 2;
@@ -554,6 +646,21 @@ function getModerationDurationOptions(Tools, maxDuration = Infinity) {
     durationMs: option.durationMs,
     variant: option.variant,
   }));
+}
+
+/** @param {AppToolsState} Tools @returns {import("./board_ui_module.js").ActionDialogSection} */
+function moderationRuleSection(Tools) {
+  return {
+    id: "rule",
+    label: Tools.i18n.t("moderation_action_rule"),
+    layout: "grid",
+    submit: true,
+    choices: MODERATION_RULES.map((rule) => ({
+      label: Tools.i18n.t(rule.titleKey),
+      value: rule.id,
+      iconUrl: Tools.assets.resolveAssetPath(`rules/${rule.iconFile}`),
+    })),
+  };
 }
 
 /** @param {ConnectedUser} user */
@@ -1139,19 +1246,7 @@ function createConnectedUserRow(getTools, presence) {
                 }),
               ),
             },
-            {
-              id: "rule",
-              label: Tools.i18n.t("moderation_action_rule"),
-              layout: "grid",
-              submit: true,
-              choices: MODERATION_RULES.map((rule) => ({
-                label: Tools.i18n.t(rule.titleKey),
-                value: rule.id,
-                iconUrl: Tools.assets.resolveAssetPath(
-                  `rules/${rule.iconFile}`,
-                ),
-              })),
-            },
+            moderationRuleSection(Tools),
           ],
           cancelLabel: Tools.i18n.t("Cancel"),
           link: {
