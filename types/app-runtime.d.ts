@@ -435,6 +435,12 @@ export type ReportUserPayload =
   | { socketId: string; banDurationMs?: never; moderationRule?: never }
   | ModeratorReportUserPayload;
 
+export type ReportBoardPayload = { moderationRule: string };
+
+export type ReportBoardAck =
+  | { ok: true }
+  | { ok: false; reason: "invalid" | "unavailable" | "rate_limited" };
+
 export type SetTemporaryModeratorPayload = {
   socketId?: string;
   durationMs?: number;
@@ -455,6 +461,10 @@ export type TurnstileAck = TurnstileSuccessAck | TurnstileFailureAck;
 export type ClientSocketOutgoingEventArgs = {
   [SocketEvents.BROADCAST]: [message: LiveBoardMessage];
   [SocketEvents.TAB_HIDDEN]: [hidden: boolean];
+  [SocketEvents.REPORT_BOARD]: [
+    payload: ReportBoardPayload,
+    ack: (result: ReportBoardAck) => void,
+  ];
   [SocketEvents.REPORT_USER]: [payload: ReportUserPayload];
   [SocketEvents.UNBAN_USER]: [payload: { banId: string }];
   [SocketEvents.SET_TEMPORARY_MODERATOR]: [
@@ -468,6 +478,10 @@ export type ClientSocketOutgoingEventArgs = {
 
 export type AppSocket = {
   timeout(ms: number): {
+    emitWithAck(
+      event: typeof SocketEvents.REPORT_BOARD,
+      payload: ReportBoardPayload,
+    ): Promise<ReportBoardAck>;
     emitWithAck(
       event: typeof SocketEvents.SET_NICKNAME,
       payload: { nickname: string | null },

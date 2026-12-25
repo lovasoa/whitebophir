@@ -281,3 +281,217 @@ test("earned moderation enforces rank and duration on a shared IP", async () => 
     },
   );
 });
+
+/** @param {(...args: any[]) => any} handler @param {unknown} message */
+async function submitBoardReport(
+  handler,
+  message = { moderationRule: "violence" },
+) {
+  /** @type {import("../types/app-runtime.d.ts").ReportBoardAck | undefined} */
+  let result;
+  await handler(
+    message,
+    (/** @type {import("../types/app-runtime.d.ts").ReportBoardAck} */ ack) => {
+      assert.equal(result, undefined);
+      result = ack;
+    },
+  );
+  assert.ok(result);
+  return result;
+}
+
+test("board reports log only the server-bound board and rule without moderation effects", async (t) => {
+  const { logger } = require("../server/observability/index.mjs");
+  const reports = t.mock.method(logger, "warn", () => {});
+  await createSocketScenario(
+    scenario,
+    async ({
+      connect,
+      handler,
+      moderation,
+      getLoadedBoard,
+      test: socketTest,
+    }) => {
+      const viewer = await connect({
+        id: "board-reporter",
+        remoteAddress: "203.0.113.1",
+      });
+      const report = handler(viewer, "report_board");
+      const board = await getLoadedBoard(boardName);
+      const seq = board.getSeq();
+      const events = viewer.emitted.length;
+      const valid = { moderationRule: "violence" };
+      for (const payload of [
+        null,
+        [],
+        "violence",
+        {},
+        { moderationRule: 1 },
+        { moderationRule: "unknown" },
+        { ...valid, board: "other-board" },
+        { ...valid, token: "secret" },
+        { ...valid, socketId: viewer.socket.id },
+        { ...valid, banDurationMs: 900_000 },
+      ]) {
+        assert.deepEqual(await submitBoardReport(report, payload), {
+          ok: false,
+          reason: "invalid",
+        });
+      }
+      await report(valid); // Missing acknowledgement cannot submit.
+      assert.deepEqual(await submitBoardReport(report, valid), { ok: true });
+      assert.equal(viewer.emitted.length, events);
+      const moderator = await connect({
+        id: "board-moderator",
+        headers: { cookie: `wbo-user-secret-v1=${moderatorSecret}` },
+        remoteAddress: "203.0.113.2",
+      });
+      const before = [viewer, moderator].map((created) => [
+        created.emitted.length,
+        created.broadcasted.length,
+      ]);
+      assert.deepEqual(
+        await submitBoardReport(handler(moderator, "report_board"), {
+          moderationRule: "illegal",
+        }),
+        { ok: true },
+      );
+      assert.deepEqual(
+        [viewer, moderator].map((created) => [
+          created.emitted.length,
+          created.broadcasted.length,
+        ]),
+        before,
+      );
+      viewer.socket.rooms.delete(boardName);
+      assert.deepEqual(await submitBoardReport(report, valid), {
+        ok: false,
+        reason: "unavailable",
+      });
+      for (const created of [viewer, moderator]) {
+        assert.equal(created.socket.client.conn.closeCalls.length, 0);
+        assert.equal(created.socket.disconnectCalls.length, 0);
+      }
+      assert.equal(board.getSeq(), seq);
+      assert.deepEqual(moderation.listBans(boardName, Date.now()), []);
+      assert.equal(socketTest.getLastUserReportLog(), null);
+    },
+  );
+  assert.deepEqual(
+    reports.mock.calls
+      .filter(({ arguments: args }) => args[0] === "board.reported")
+      .map(({ arguments: args }) => args[1]),
+    [
+      { board: boardName, moderationRule: "violence" },
+      { board: boardName, moderationRule: "illegal" },
+    ],
+  );
+});
+
+test("board reports recheck JWT expiry and active bans for read-only viewers", async (t) => {
+  const jwt = require("jsonwebtoken");
+  const { logger } = require("../server/observability/index.mjs");
+  const { writeBoard } = require("./test_helpers.js");
+  const reports = t.mock.method(logger, "warn", () => {});
+  const secret = "report-test-jwt";
+  const cookie = "cccccccccccccccccccccccccccccccc";
+  const now = Date.now();
+  const clock = t.mock.method(Date, "now", () => now);
+  const token = jwt.sign({ roles: [`reader:${boardName}`] }, secret, {
+    expiresIn: 60,
+  });
+  await createSocketScenario(
+    { boardName, config: { AUTH_SECRET_KEY: secret } },
+    async ({ historyDir, connect, handler, moderation }) => {
+      assert.ok(historyDir);
+      await writeBoard(historyDir, boardName, {}, { readonly: true });
+      const viewer = await connect({
+        token,
+        headers: { cookie: `wbo-user-secret-v1=${cookie}` },
+      });
+      assert.equal(
+        viewer.emitted.find(({ event }) => event === "boardstate")?.payload
+          .canEdit,
+        false,
+      );
+      const report = handler(viewer, "report_board");
+      assert.deepEqual(await submitBoardReport(report), { ok: true });
+      moderation.addBan(
+        boardName,
+        { userSecret: cookie, name: "Viewer", ip: "127.0.0.1" },
+        now,
+        10_000,
+        UserGroup.MODERATOR,
+      );
+      assert.deepEqual(await submitBoardReport(report), {
+        ok: false,
+        reason: "unavailable",
+      });
+      clock.mock.mockImplementation(() => now + 61_000);
+      assert.deepEqual(await submitBoardReport(report), {
+        ok: false,
+        reason: "unavailable",
+      });
+    },
+  );
+  assert.deepEqual(
+    reports.mock.calls
+      .filter(({ arguments: args }) => args[0] === "board.reported")
+      .map(({ arguments: args }) => args[1]),
+    [{ board: boardName, moderationRule: "violence" }],
+  );
+});
+
+test("board report budgets span sockets and boards without disconnecting reporters", async (t) => {
+  const { logger } = require("../server/observability/index.mjs");
+  const reports = t.mock.method(logger, "warn", () => {});
+  const now = Date.now();
+  const clock = t.mock.method(Date, "now", () => now);
+  const cookie = "dddddddddddddddddddddddddddddddd";
+  await createSocketScenario(scenario, async ({ connect, invoke, handler }) => {
+    const first = await connect({
+      id: "first",
+      headers: { cookie: `wbo-user-secret-v1=${cookie}` },
+    });
+    for (let i = 0; i < 3; i++)
+      assert.deepEqual(
+        await submitBoardReport(handler(first, "report_board")),
+        { ok: true },
+      );
+    await invoke(first, "disconnecting");
+    const next = await connect({
+      id: "next",
+      headers: { cookie: `wbo-user-secret-v1=${cookie}` },
+      query: { board: "second-board" },
+    });
+    assert.deepEqual(await submitBoardReport(handler(next, "report_board")), {
+      ok: false,
+      reason: "rate_limited",
+    });
+    // 17 more distinct identities on the same IP consume the shared budget.
+    for (let i = 0; i < 17; i++) {
+      const other = await connect({ id: `other-${i}` });
+      assert.deepEqual(
+        await submitBoardReport(handler(other, "report_board")),
+        { ok: true },
+      );
+    }
+    const blocked = await connect({ id: "ip-limited" });
+    assert.deepEqual(
+      await submitBoardReport(handler(blocked, "report_board")),
+      { ok: false, reason: "rate_limited" },
+    );
+    assert.equal(blocked.socket.disconnectCalls.length, 0);
+    assert.equal(blocked.socket.client.conn.closeCalls.length, 0);
+    clock.mock.mockImplementation(() => now + 60 * 60 * 1000);
+    assert.deepEqual(await submitBoardReport(handler(next, "report_board")), {
+      ok: true,
+    });
+  });
+  assert.equal(
+    reports.mock.calls.filter(
+      ({ arguments: args }) => args[0] === "board.reported",
+    ).length,
+    21,
+  );
+});
