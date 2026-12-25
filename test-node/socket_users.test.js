@@ -495,9 +495,17 @@ test("socket boardstate uses the same capability-shaped state as rendered board 
       const boardStateEvent = created.emitted.find(
         (event) => event.event === "boardstate",
       );
-      const { creatorAlias, serverTime, ...capabilities } =
+      const { creatorFingerprint, serverTime, ...capabilities } =
         getRequiredValue(boardStateEvent).payload;
-      assert.match(creatorAlias, /^[A-Za-z0-9_-]{8}$/);
+      assert.equal(
+        creatorFingerprint,
+        require("node:crypto")
+          .createHash("sha256")
+          .update("55555555555555555555555555555556")
+          .digest()
+          .subarray(0, 8)
+          .toString("base64url"),
+      );
       assert.ok(Number.isSafeInteger(serverTime));
       assert.deepEqual(capabilities, {
         readonly: false,
@@ -3355,7 +3363,7 @@ test("live creation and copy reject forged or stale IDs without applying partial
       for (const [id, reason] of [
         ["legacy-rect", "invalid_creator_id"],
         [forged, "invalid_creator_id"],
-        [`rAAAAAAAA${copy.slice(9)}`, "creator_id_time"],
+        [`rAAAAAAA${copy.slice(8)}`, "creator_id_time"],
       ]) {
         await invoke(peer, "broadcast", { ...rect, id });
         const rejection = getRequiredValue(peer.emitted.slice(-1)[0]);
@@ -3383,4 +3391,49 @@ test("live creation and copy reject forged or stale IDs without applying partial
       assert.ok(board.get(copy));
     },
   );
+});
+
+test("creator handshake uses the cookie fingerprint across boards and prompts old tabs to reload", async () => {
+  await createSocketScenario({}, async ({ connect }) => {
+    const secret = "a".repeat(32);
+    const headers = withUserSecretCookie(secret);
+    const first = await connect({
+      id: "creator-first",
+      headers,
+      query: { board: "creator-one" },
+    });
+    const second = await connect({
+      id: "creator-second",
+      headers,
+      query: { board: "creator-two" },
+    });
+    const old = await connect({
+      id: "creator-old",
+      headers,
+      query: { board: "creator-one", creatorFormat: "1" },
+    });
+    const state = (/** @type {any} */ client) =>
+      client.emitted.find(
+        (/** @type {any} */ event) => event.event === "boardstate",
+      ).payload;
+    const expected = require("node:crypto")
+      .createHash("sha256")
+      .update(secret)
+      .digest()
+      .subarray(0, 8)
+      .toString("base64url");
+    assert.equal(state(first).creatorFingerprint, expected);
+    assert.equal(state(second).creatorFingerprint, expected);
+    assert.equal(state(old).creatorAlias, undefined);
+    assert.equal(
+      first.emitted.some((event) => event.event === "mutation_rejected"),
+      false,
+    );
+    assert.deepEqual(
+      old.emitted
+        .filter((event) => event.event === "mutation_rejected")
+        .map((event) => event.payload),
+      [{ reason: "invalid_creator_id" }],
+    );
+  });
 });

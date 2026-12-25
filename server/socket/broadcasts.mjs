@@ -313,7 +313,7 @@ async function handleBroadcastWriteMessage(
           validateCreatorIds(
             board,
             normalizedData,
-            socket.creatorAlias,
+            socket.creatorFingerprint,
             Date.now(),
           )
       : undefined,

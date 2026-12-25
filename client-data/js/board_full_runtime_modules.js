@@ -76,6 +76,7 @@ export class IdModule {
   /** @param {string} alias @param {number} serverTime */
   setCreatorIdentity(alias, serverTime) {
     this.alias = alias;
+    this.generator.resync(serverTime);
     this.serverTime = serverTime;
     this.receivedAt = performance.now();
   }

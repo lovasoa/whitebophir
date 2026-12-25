@@ -103,7 +103,7 @@ function createBenchmarkSocket(boardName, socketId) {
   let rejected = null;
   const socket = /** @type {any} */ ({
     id: socketId,
-    handshake: { query: { board: boardName } },
+    handshake: { query: { board: boardName, creatorFormat: "2" } },
     rooms: new Set(),
     client: {
       request: {
@@ -539,7 +539,7 @@ try {
             moderation,
           );
           const broadcastMessages = buildBroadcastMessages(
-            socketContext.socket.creatorAlias,
+            socketContext.socket.creatorFingerprint,
           );
           const broadcast = socketContext.handlers.broadcast;
           if (typeof broadcast !== "function") {

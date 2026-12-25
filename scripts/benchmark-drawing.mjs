@@ -186,7 +186,7 @@ try {
             if (collaborative) {
               for (let i = 0; i < peerCount; i++) {
                 const peer = peerIo(`http://127.0.0.1:${started.port}`, {
-                  query: { board: name },
+                  query: { board: name, creatorFormat: "2" },
                   transports: ["websocket"],
                   forceNew: true,
                 });
@@ -203,7 +203,7 @@ try {
                   createCreatorIdGenerator(i).generate(
                     "l",
                     state.serverTime,
-                    state.creatorAlias,
+                    state.creatorFingerprint,
                   ),
                 );
                 peer.emit("broadcast", {

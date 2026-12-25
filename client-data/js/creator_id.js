@@ -29,30 +29,53 @@ function encode(value, width) {
 
 /** @param {string} id */
 export function decodeCreatorId(id) {
-  if (typeof id !== "string" || !/^[lrest][A-Za-z0-9_-]{20}$/.test(id))
+  if (
+    typeof id !== "string" ||
+    !/^[lrest][A-Za-z0-9_-]{19}[AEIMQUYcgkosw048]$/.test(id)
+  )
     return null;
   let timestamp = 0;
-  for (let i = 1; i < 9; i++)
+  for (let i = 1; i < 8; i++)
     timestamp = timestamp * 64 + ALPHABET.indexOf(id.charAt(i));
-  return { prefix: id[0], timestamp, alias: id.slice(13) };
+  return { prefix: id[0], timestamp, alias: id.slice(10) };
 }
 
 /** @param {number} initialCounter */
 export function createCreatorIdGenerator(initialCounter) {
-  let counter = initialCounter & 0xffffff;
+  let counter = initialCounter & 0xfff;
+  let logicalTime = -1;
+  let usedAtTime = 0;
   return {
+    /** @param {number} timestamp */
+    resync(timestamp) {
+      if (logicalTime > timestamp + CREATOR_ID_MAX_AGE_MS) {
+        logicalTime = timestamp;
+        usedAtTime = 0;
+      }
+    },
     /** @param {string} prefix @param {number} timestamp @param {string} alias */
     generate(prefix, timestamp, alias) {
       if (
         !/^[lrest]$/.test(prefix) ||
-        !/^[A-Za-z0-9_-]{8}$/.test(alias) ||
+        !/^[A-Za-z0-9_-]{10}[AEIMQUYcgkosw048]$/.test(alias) ||
         !Number.isSafeInteger(timestamp) ||
         timestamp < 0 ||
-        timestamp >= 2 ** 48
+        timestamp >= 2 ** 42
       )
         throw new Error("Invalid creator ID input");
-      const id = prefix + encode(timestamp, 8) + encode(counter, 4) + alias;
-      counter = (counter + 1) & 0xffffff;
+      if (timestamp > logicalTime) {
+        logicalTime = timestamp;
+        usedAtTime = 0;
+      }
+      if (usedAtTime === 4096) {
+        logicalTime++;
+        usedAtTime = 0;
+      }
+      if (logicalTime >= 2 ** 42)
+        throw new Error("Creator ID timestamp overflow");
+      const id = prefix + encode(logicalTime, 7) + encode(counter, 2) + alias;
+      counter = (counter + 1) & 0xfff;
+      usedAtTime++;
       return id;
     },
   };

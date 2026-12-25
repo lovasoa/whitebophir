@@ -131,11 +131,11 @@ Browser telemetry uses User Timing entries named `wbo.*`; measures carry `detail
 Stop WBO to back up all of `WBO_HISTORY_DIR`. Run one process per directory.
 A crash can lose edits since the last completed SVG save.
 
-Back up `state/wbo.sqlite` with the SVGs. It stores moderation, connection history
-and per-board browser aliases. For new objects, match the last eight ID characters
-to `creator_aliases.alias` and the board to find the creator’s cookie fingerprint.
-Anyone viewing the SVG can link creations on that board. Copies identify the copier.
-Edits, legacy IDs and browsers without cookies have no persistent attribution.
+Back up `state/wbo.sqlite` with the SVGs. It stores moderation and connection history.
+New object IDs end in the first eight bytes of the creator’s SHA-256 cookie fingerprint
+encoded as 11 Base64URL characters. Viewers can link creations across boards.
+Copies identify the copier. Edits preserve the ID. For v2.18.65 objects, look up
+the board and last eight characters in the retained `creator_aliases` table.
 
 With WBO stopped, convert old `board-*.json` files by running
 `node scripts/migrate-json-boards.mjs /path/to/history` as the board directory

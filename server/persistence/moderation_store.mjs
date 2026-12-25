@@ -1,4 +1,4 @@
-import { createHash, randomUUID, randomBytes } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { chmodSync, lstatSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -8,7 +8,10 @@ import {
   UserGroup,
 } from "../../client-data/js/moderation_groups.js";
 import { MAX_NICKNAME_LENGTH } from "../../client-data/js/nickname.js";
-import { USER_SECRET_MAX_AGE_SECONDS } from "../auth/user_secret_cookie.mjs";
+import {
+  fingerprintUserId,
+  USER_SECRET_MAX_AGE_SECONDS,
+} from "../auth/user_secret_cookie.mjs";
 
 /** @import { ActiveBan } from "../../types/app-runtime.d.ts" */
 /** @import { Group } from "../../client-data/js/moderation_groups.js" */
@@ -16,7 +19,7 @@ import { USER_SECRET_MAX_AGE_SECONDS } from "../auth/user_secret_cookie.mjs";
 /** @typedef {ReturnType<typeof createModerationStore>} ModerationStore */
 /** @typedef {{userSecret: string, ip: string, name: string, moderationRule?: string}} BanTarget */
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 const DAY_MS = 86_400_000;
 const NICKNAME_CHANGE_INTERVAL_MS = DAY_MS / 2;
 const IDENTITY_IDLE_MS = USER_SECRET_MAX_AGE_SECONDS * 1000;
@@ -46,16 +49,6 @@ function migrate(db) {
     db.exec(
       `ALTER TABLE bans ADD COLUMN issuer_group INTEGER NOT NULL DEFAULT ${UserGroup.MODERATOR}`,
     );
-  if (version < 6)
-    db.exec(`
-    CREATE TABLE creator_aliases (
-      board TEXT NOT NULL,
-      user_id_fingerprint BLOB NOT NULL CHECK (length(user_id_fingerprint) = 32),
-      alias TEXT NOT NULL CHECK (length(alias) = 8),
-      PRIMARY KEY (board, user_id_fingerprint),
-      UNIQUE (board, alias)
-    ) STRICT;
-  `);
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}; COMMIT;`);
 }
 
@@ -122,11 +115,6 @@ function migrateReputationTables(db, version) {
     CREATE INDEX grants_by_expiry ON temporary_moderator_grants (expires_at);
     CREATE INDEX connections_by_identity ON user_connections (board, user_id_fingerprint, connected_at);
   `);
-}
-
-/** @param {string} userSecret */
-function fingerprintUserId(userSecret) {
-  return userSecret ? createHash("sha256").update(userSecret).digest() : null;
 }
 
 /** Takes ownership of this connection, including on initialization failure.
@@ -280,25 +268,7 @@ export function createModerationStore(db) {
       "DELETE FROM nicknames WHERE last_seen_at <= ?",
     );
 
-    const getCreatorAlias = db.prepare(
-      "SELECT alias FROM creator_aliases WHERE board = ? AND user_id_fingerprint = ?",
-    );
-    const insertCreatorAlias = db.prepare(
-      "INSERT OR IGNORE INTO creator_aliases (board, user_id_fingerprint, alias) VALUES (?, ?, ?)",
-    );
     return {
-      /** @param {string} board @param {string} userSecret */
-      creatorAlias(board, userSecret) {
-        const fingerprint = fingerprintUserId(userSecret);
-        if (!fingerprint) return randomBytes(6).toString("base64url");
-        for (;;) {
-          const existing = getCreatorAlias.get(board, fingerprint);
-          if (existing) return /** @type {string} */ (existing.alias);
-          const alias = randomBytes(6).toString("base64url");
-          if (insertCreatorAlias.run(board, fingerprint, alias).changes)
-            return alias;
-        }
-      },
       /** @param {string} userSecret @param {number} now */
       getNickname(userSecret, now) {
         return userSecret

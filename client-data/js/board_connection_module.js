@@ -325,6 +325,7 @@ export class ConnectionModule {
         Tools.identity.boardName,
         {
           baselineSeq: String(Tools.replay.authoritativeSeq),
+          creatorFormat: "2",
           tool: Tools.preferences.initial.tool,
           color: Tools.preferences.getColor(),
           size: String(Tools.preferences.getSize()),
@@ -373,11 +374,11 @@ export class ConnectionModule {
       });
       on(SocketEvents.BOARDSTATE, (boardState) => {
         if (
-          typeof boardState?.creatorAlias === "string" &&
+          typeof boardState?.creatorFingerprint === "string" &&
           typeof boardState.serverTime === "number"
         ) {
           Tools.ids?.setCreatorIdentity?.(
-            boardState.creatorAlias,
+            boardState.creatorFingerprint,
             boardState.serverTime,
           );
         }

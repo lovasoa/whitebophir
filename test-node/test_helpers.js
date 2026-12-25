@@ -34,7 +34,7 @@ const BOARD_CAPABILITIES_PATH = path.join(
 /** @typedef {{headers?: {[key: string]: string | string[] | undefined}, remoteAddress?: string, token?: string, query?: {[key: string]: any}, id?: string}} SocketOptions */
 /** @typedef {{event: string, payload: any, room?: string}} EmittedEvent */
 /** @typedef {{[event: string]: (...args: any[]) => any}} HandlerMap */
-/** @typedef {{id: string, boardName?: string, replayBootstrap?: unknown, turnstileValidatedUntil?: number, disconnected?: boolean, handshake: {query: {board?: string, token?: string, tool?: string, color?: string, size?: string, baselineSeq?: string}}, rooms: Set<string>, client: {request: {headers: {[key: string]: string | string[] | undefined}, socket: {remoteAddress: string}}, conn: {closeCalls: number[], close: () => void}}, broadcast: {to: (room: string) => {emit: (event: string, payload: any) => void}}, disconnectCalls: boolean[], on: (event: string, handler: (...args: any[]) => any) => void, join: (room: string) => void, emit: (event: string, payload: any, ack?: (...args: any[]) => void) => void, disconnect: (close: boolean) => void}} TestSocket */
+/** @typedef {{id: string, boardName?: string, replayBootstrap?: unknown, turnstileValidatedUntil?: number, disconnected?: boolean, handshake: {query: {board?: string, token?: string, tool?: string, color?: string, size?: string, baselineSeq?: string, creatorFormat?: string}}, rooms: Set<string>, client: {request: {headers: {[key: string]: string | string[] | undefined}, socket: {remoteAddress: string}}, conn: {closeCalls: number[], close: () => void}}, broadcast: {to: (room: string) => {emit: (event: string, payload: any) => void}}, disconnectCalls: boolean[], on: (event: string, handler: (...args: any[]) => any) => void, join: (room: string) => void, emit: (event: string, payload: any, ack?: (...args: any[]) => void) => void, disconnect: (close: boolean) => void}} TestSocket */
 /** @typedef {{socket: TestSocket, handlers: HandlerMap, emitted: EmittedEvent[], broadcasted: EmittedEvent[]}} CreatedSocket */
 
 const DEFAULT_CLEARED_MODULES = [CONFIG_PATH];
@@ -177,7 +177,7 @@ function createSocket(options) {
     turnstileValidatedUntil: undefined,
     handshake: {
       query: Object.assign(
-        {},
+        { creatorFormat: "2" },
         settings.query || {},
         settings.token ? { token: settings.token } : {},
       ),
@@ -569,14 +569,24 @@ function executionCount(coverage) {
 }
 
 const { createCreatorIdGenerator } = require("../client-data/js/creator_id.js");
-const itemIds = createCreatorIdGenerator(0);
+const itemIds = new WeakMap();
 
 /** @param {CreatedSocket} client @param {string} [prefix] */
 function createItemId(client, prefix = "r") {
   const state = client.emitted.find(
-    ({ event, payload }) => event === "boardstate" && payload?.creatorAlias,
+    ({ event, payload }) =>
+      event === "boardstate" && payload?.creatorFingerprint,
   );
-  return itemIds.generate(prefix, Date.now(), state?.payload.creatorAlias);
+  let generator = itemIds.get(client);
+  if (!generator) {
+    generator = createCreatorIdGenerator(0);
+    itemIds.set(client, generator);
+  }
+  return generator.generate(
+    prefix,
+    Date.now(),
+    state?.payload.creatorFingerprint,
+  );
 }
 
 module.exports = {

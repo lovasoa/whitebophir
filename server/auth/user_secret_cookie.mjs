@@ -105,3 +105,10 @@ export function appendSetCookieHeader(response, cookieValue) {
   }
   response.setHeader("Set-Cookie", [String(existing), cookieValue]);
 }
+
+/** @param {string} userSecret */
+export function fingerprintUserId(userSecret) {
+  return userSecret
+    ? crypto.createHash("sha256").update(userSecret).digest()
+    : null;
+}

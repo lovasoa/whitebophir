@@ -311,7 +311,7 @@ export type MountedAppToolPromise = Promise<MaybeMountedAppTool>;
 export type MountedToolRegistry = ToolNameMap<MountedAppTool>;
 
 export type AppBoardState = {
-  creatorAlias?: string;
+  creatorFingerprint?: string;
   serverTime?: number;
   readonly: boolean;
   canEdit?: boolean;

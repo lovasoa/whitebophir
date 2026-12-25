@@ -50,7 +50,7 @@ test("the private moderation database retains exact decisions across reopen", as
         "delete",
       );
       assert.equal(db.prepare("PRAGMA synchronous").get()?.synchronous, 3);
-      assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 6);
+      assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 7);
       for (const [table, userSecret] of Object.entries({
         bans: first.userSecret,
         temporary_moderator_grants: second.userSecret,
@@ -128,7 +128,7 @@ test("nicknames use change time independently of activity and preserve existing 
     initial.close();
     const db = new DatabaseSync(path.join(historyDir, "state", "wbo.sqlite"));
     db.exec(
-      "DROP TABLE creator_aliases; DROP TABLE nicknames; ALTER TABLE bans DROP COLUMN issuer_group; PRAGMA user_version = 3;",
+      "DROP TABLE nicknames; ALTER TABLE bans DROP COLUMN issuer_group; PRAGMA user_version = 3;",
     );
     const store = createModerationStore(db);
     try {
@@ -453,46 +453,55 @@ test("an unreadable database or failed schema update stops initialization", asyn
   );
 });
 
-test("creator aliases persist by board and fingerprint without storing secrets", async () => {
-  await withTemporaryHistoryDir("wbo-creator-", async ({ historyDir }) => {
-    let store = openModerationStore(historyDir);
-    const alias = store.creatorAlias("board", first.userSecret);
-    assert.match(alias, /^[A-Za-z0-9_-]{8}$/);
-    assert.notEqual(store.creatorAlias("other", first.userSecret), alias);
-    assert.notEqual(store.creatorAlias("board", second.userSecret), alias);
-    assert.notEqual(
-      store.creatorAlias("board", ""),
-      store.creatorAlias("board", ""),
-    );
-    store.close();
-    const db = new DatabaseSync(path.join(historyDir, "state", "wbo.sqlite"));
-    store = createModerationStore(db);
-    assert.equal(store.creatorAlias("board", first.userSecret), alias);
-    assert.deepEqual(
-      db
-        .prepare(
-          "SELECT user_id_fingerprint FROM creator_aliases WHERE board = ? AND alias = ?",
-        )
-        .get("board", alias)?.user_id_fingerprint,
-      new Uint8Array(fingerprint(first.userSecret)),
-    );
-    store.close();
-  });
-});
-
-test("schema version 5 keeps moderation data when creator aliases are added", () => {
+test("new databases omit legacy aliases, and upgrades retain existing aliases", () => {
   const db = new DatabaseSync(":memory:");
-  const initial = createModerationStore(db);
-  initial.addBan("board", first, 1000, 5000, UserGroup.MODERATOR);
-  db.exec("DROP TABLE creator_aliases; PRAGMA user_version = 5");
-  const reopened = createModerationStore(db);
+  const store = createModerationStore(db);
   assert.equal(
-    reopened.getAccess("board", first.userSecret, "").banExpiresAt,
+    db
+      .prepare("SELECT name FROM sqlite_schema WHERE name = 'creator_aliases'")
+      .get(),
+    undefined,
+  );
+  store.addBan("board", first, 1000, 5000, UserGroup.MODERATOR);
+  db.exec(`CREATE TABLE creator_aliases (
+      board TEXT NOT NULL,
+      user_id_fingerprint BLOB NOT NULL CHECK (length(user_id_fingerprint) = 32),
+      alias TEXT NOT NULL CHECK (length(alias) = 8),
+      PRIMARY KEY (board, user_id_fingerprint), UNIQUE (board, alias)
+    ) STRICT;
+    PRAGMA user_version = 6`);
+  db.prepare("INSERT INTO creator_aliases VALUES (?, ?, ?)").run(
+    "board",
+    fingerprint(first.userSecret),
+    "oldalias",
+  );
+  const upgraded = createModerationStore(db);
+  assert.deepEqual(
+    { ...db.prepare("SELECT board, alias FROM creator_aliases").get() },
+    { board: "board", alias: "oldalias" },
+  );
+  assert.equal(
+    upgraded.getAccess("board", first.userSecret, "").banExpiresAt,
     6000,
   );
-  assert.match(
-    reopened.creatorAlias("board", first.userSecret),
-    /^[A-Za-z0-9_-]{8}$/,
+  upgraded.close();
+});
+
+test("schema version 5 upgrades without creating a legacy alias table", () => {
+  const db = new DatabaseSync(":memory:");
+  const store = createModerationStore(db);
+  store.addBan("board", first, 1000, 5000, UserGroup.MODERATOR);
+  db.exec("PRAGMA user_version = 5");
+  const upgraded = createModerationStore(db);
+  assert.equal(
+    upgraded.getAccess("board", first.userSecret, "").banExpiresAt,
+    6000,
   );
-  reopened.close();
+  assert.equal(
+    db
+      .prepare("SELECT name FROM sqlite_schema WHERE name = 'creator_aliases'")
+      .get(),
+    undefined,
+  );
+  upgraded.close();
 });

@@ -1,6 +1,7 @@
 import * as socketIO from "socket.io";
 import { normalizeNickname } from "../../client-data/js/nickname.js";
 import { SocketEvents } from "../../client-data/js/socket_events.js";
+import { fingerprintUserId } from "../auth/user_secret_cookie.mjs";
 import { requiresModerationCoverage } from "../auth/board_capabilities.mjs";
 import { BoardData } from "../board/data.mjs";
 import { clearSaveTimeout, hasDirtyItems } from "../board/data_persistence.mjs";
@@ -665,18 +666,22 @@ async function bootstrapSocketBoard(socket, replay, config, moderation) {
         if (presenceChanged)
           moderationPresenceChanged(board, config, moderation);
       }
-      socket.creatorAlias = moderation.creatorAlias(
-        boardName,
-        getSocketUserSecret(socket),
-      );
+      socket.creatorFingerprint = fingerprintUserId(getSocketUserSecret(socket))
+        ?.subarray(0, 8)
+        .toString("base64url");
       socket.emit(SocketEvents.BOARDSTATE, {
         ...permissions.boardState(board),
-        creatorAlias: socket.creatorAlias,
+        creatorFingerprint: socket.creatorFingerprint,
         serverTime: Date.now(),
       });
       syncedPersistentSockets.delete(socket.id);
       socket.emit(SocketEvents.BROADCAST, replay.replayBatch);
       syncedPersistentSockets.add(socket.id);
+      if (socket.handshake.query.creatorFormat !== "2") {
+        socket.emit(SocketEvents.MUTATION_REJECTED, {
+          reason: "invalid_creator_id",
+        });
+      }
       // Refresh every peer: a connection can arrive before a due expiry callback.
       emitBoardBans(board, config, moderation);
       tracing.setActiveSpanAttributes({
