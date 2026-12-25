@@ -1,3 +1,4 @@
+const { createItemId } = require("./test_helpers.js");
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const jsonwebtoken = require("jsonwebtoken");
@@ -70,7 +71,7 @@ test("old timer coverage follows ban expiry, grant expiry and disconnects", asyn
       const create = {
         tool: Rectangle.id,
         type: MutationType.CREATE,
-        id: "r",
+        id: createItemId(visitor),
         color: "#112233",
         size: 10,
         x: 10,
@@ -128,6 +129,7 @@ test("old timer coverage follows ban expiry, grant expiry and disconnects", asyn
       assert.equal(boardState(visitor).canEdit, true);
       assert.equal(boardState(visitor).canUseRestrictedTools, undefined);
       assert.equal(boardState(visitor).readonly, false);
+      create.id = createItemId(visitor);
       await invoke(visitor, "broadcast", create);
       assert.equal(board.getSeq(), 1);
 
@@ -146,10 +148,10 @@ test("old timer coverage follows ban expiry, grant expiry and disconnects", asyn
       assert.equal(boardState(visitor).canEdit, false);
       await invoke(visitor, "broadcast", {
         tool: Hand.id,
-        _children: [{ type: MutationType.DELETE, id: "r" }],
+        _children: [{ type: MutationType.DELETE, id: create.id }],
       });
       assert.equal(board.getSeq(), 1);
-      assert.ok(board.board.r);
+      assert.ok(board.board[create.id]);
       assert.equal(
         board.isReadOnly(),
         false,
@@ -189,29 +191,31 @@ test("a connection promotes all identity tabs and restricts text and deletes whi
       const text = {
         tool: Text.id,
         type: MutationType.CREATE,
-        id: "text",
+        id: createItemId(tab, "t"),
         color: "#112233",
         size: 10,
         x: 10,
         y: 10,
       };
+      const shape = createItemId(tab);
+      const copy = createItemId(tab);
       await invoke(tab, "broadcast", {
         ...text,
         tool: Rectangle.id,
-        id: "shape",
+        id: shape,
         x2: 30,
         y2: 30,
       });
       const erased = {
         tool: Eraser.id,
         type: MutationType.DELETE,
-        id: "shape",
+        id: shape,
       };
       const handDelete = {
         tool: Hand.id,
         _children: [
-          { type: MutationType.COPY, id: "shape", newid: "copy" },
-          { type: MutationType.DELETE, id: "shape" },
+          { type: MutationType.COPY, id: shape, newid: copy },
+          { type: MutationType.DELETE, id: shape },
         ],
       };
       for (const message of [text, erased, handDelete]) {
@@ -219,13 +223,13 @@ test("a connection promotes all identity tabs and restricts text and deletes whi
         assert.equal(tab.emitted.slice(-1)[0]?.event, "mutation_rejected");
       }
       assert.equal(board.getSeq(), 1);
-      assert.ok(board.board.shape);
-      assert.equal(board.board.copy, undefined);
+      assert.ok(board.board[shape]);
+      assert.equal(board.board[copy], undefined);
 
       const mod = await connect({ id: "moderator", ...moderator });
       assert.equal(boardState(tab).canUseRestrictedTools, undefined);
       await invoke(tab, "broadcast", text);
-      assert.ok(board.board.text);
+      assert.ok(board.board[text.id]);
       await invoke(mod, "disconnecting", "transport close");
       assert.equal(boardState(tab).canUseRestrictedTools, false);
 
@@ -241,10 +245,11 @@ test("a connection promotes all identity tabs and restricts text and deletes whi
       assert.equal(boardState(tab).canBan, true);
       assert.equal(boardState(tab).canClear, false);
       assert.equal(hasModerationCoverage(boardName), false);
-      await invoke(tab, "broadcast", { ...text, id: "another-text" });
-      assert.ok(board.board["another-text"]);
+      const another = createItemId(tab, "t");
+      await invoke(tab, "broadcast", { ...text, id: another });
+      assert.ok(board.board[another]);
       await invoke(tab, "broadcast", erased);
-      assert.equal(board.board.shape, undefined);
+      assert.equal(board.board[shape], undefined);
     },
   );
 });
@@ -289,7 +294,7 @@ test("temporary moderation covers a board only until expiry, without another cli
       await invoke(visitor, "broadcast", {
         tool: Rectangle.id,
         type: MutationType.CREATE,
-        id: "before-expiry",
+        id: createItemId(visitor),
         color: "#112233",
         size: 10,
         x: 10,
@@ -305,7 +310,7 @@ test("temporary moderation covers a board only until expiry, without another cli
       await invoke(visitor, "broadcast", {
         tool: Rectangle.id,
         type: MutationType.CREATE,
-        id: "after-expiry",
+        id: createItemId(visitor),
         color: "#112233",
         size: 10,
         x: 10,
@@ -364,7 +369,8 @@ test("accepted personal-info text auto-reports only to moderators, with a typing
       const peer = await connect({ id: "peer", remoteAddress: "203.0.113.11" });
       const reports = () =>
         mod.emitted.filter((event) => event.event === "user_reported");
-      const update = (/** @type {string} */ txt, id = "t") =>
+      const textId = createItemId(visitor, "t");
+      const update = (/** @type {string} */ txt, id = textId) =>
         invoke(visitor, "broadcast", {
           tool: Text.id,
           type: MutationType.UPDATE,
@@ -380,7 +386,7 @@ test("accepted personal-info text auto-reports only to moderators, with a typing
       await invoke(visitor, "broadcast", {
         tool: Text.id,
         type: MutationType.CREATE,
-        id: "t",
+        id: textId,
         color: "#112233",
         size: 20,
         x: 100,
@@ -414,7 +420,7 @@ test("accepted personal-info text auto-reports only to moderators, with a typing
       );
       assert.equal(visitor.socket.disconnected, undefined);
       assert.equal(
-        (await getLoadedBoard(boardName)).board.t.txt,
+        (await getLoadedBoard(boardName)).board[textId].txt,
         "скинь номер",
       );
       await invoke(mod, "report_user", {
@@ -434,10 +440,11 @@ test("auto-reports work without the presence gate and missed notifications do no
     { boardName, config: { ...config, MODERATOR_REQUIRED_BOARDS: [] } },
     async ({ connect, invoke }) => {
       const visitor = await connect({ id: "writer" });
+      const textId = createItemId(visitor, "t");
       await invoke(visitor, "broadcast", {
         tool: Text.id,
         type: MutationType.CREATE,
-        id: "t",
+        id: textId,
         color: "#112233",
         size: 20,
         x: 100,
@@ -446,14 +453,14 @@ test("auto-reports work without the presence gate and missed notifications do no
       await invoke(visitor, "broadcast", {
         tool: Text.id,
         type: MutationType.UPDATE,
-        id: "t",
+        id: textId,
         txt: "alex@example.org",
       });
       const mod = await connect({ id: "mod", ...moderator });
       await invoke(visitor, "broadcast", {
         tool: Text.id,
         type: MutationType.UPDATE,
-        id: "t",
+        id: textId,
         txt: "other@example.org",
       });
       assert.equal(

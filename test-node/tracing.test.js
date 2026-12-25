@@ -1,3 +1,4 @@
+const { createItemId } = require("./test_helpers.js");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -536,7 +537,7 @@ test("connection replay and broadcast spans retain the board alongside operation
       )({
         tool: Rectangle.id,
         type: MutationType.CREATE,
-        id: "rect-1",
+        id: createItemId(created),
         color: "#123456",
         size: 10,
         x: 0,

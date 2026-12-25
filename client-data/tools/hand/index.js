@@ -24,6 +24,7 @@
  * @licend
  */
 
+import { CREATOR_PREFIX_BY_TAG } from "../../js/creator_id.js";
 import { downloadBoardSvg } from "../../js/board_export.js";
 import {
   extendBoundsWithBounds,
@@ -428,6 +429,7 @@ function deleteSelection(state) {
 function duplicateSelection(state) {
   if (
     !canEditSelection(state) ||
+    !state.Tools.ids.alias ||
     state.selectorState !== state.selectorStates.pointing ||
     state.selectedEls.length === 0
   ) {
@@ -439,7 +441,11 @@ function duplicateSelection(state) {
     const selectedElement = state.selectedEls[i];
     if (!selectedElement) continue;
     const id = selectedElement.id;
-    msgs[i] = createCopyChildMessage(id, state.Tools.ids.generateUID(id[0]));
+    const prefix = CREATOR_PREFIX_BY_TAG[selectedElement.tagName.toLowerCase()];
+    if (!prefix) continue;
+    msgs.push(
+      createCopyChildMessage(id, state.Tools.ids.generateCreatorID(prefix)),
+    );
   }
   state.Tools.writes.drawAndSend(createBatchMessage(msgs));
 }

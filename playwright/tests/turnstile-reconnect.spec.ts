@@ -169,9 +169,8 @@ test("Turnstile verifies tool selection and recovers protected writes after reco
     });
     await peerBoard.waitForBroadcastColor("#123abc");
 
-    await expect(
-      await boardPage.queueProtectedRectangle("reconnect-turnstile-rect"),
-    ).toEqual({
+    const rectId = await boardPage.createItemId("r");
+    await expect(await boardPage.queueProtectedRectangle(rectId)).toEqual({
       overlayPresent: true,
       pendingWrites: 1,
       validated: false,
@@ -185,15 +184,13 @@ test("Turnstile verifies tool selection and recovers protected writes after reco
       validated: true,
     });
 
-    await expect(page.locator("rect#reconnect-turnstile-rect")).toBeVisible();
+    await expect(page.locator(`rect#${rectId}`)).toBeVisible();
     await server.waitForStoredBoard(
       server.dataPath,
       "anonymous",
-      (storedBoard) => storedBoard["reconnect-turnstile-rect"] != null,
+      (storedBoard) => storedBoard[rectId] != null,
     );
-    await expect(
-      peerPage.locator("rect#reconnect-turnstile-rect"),
-    ).toBeVisible();
+    await expect(peerPage.locator(`rect#${rectId}`)).toBeVisible();
 
     await peerPage.close();
   } finally {
@@ -226,9 +223,8 @@ test("turnstile widget errors preserve queued writes until a later success", asy
     await expect(boardPage.tool("pencil")).toBeVisible();
     await boardPage.waitForSocketConnected();
 
-    await expect(
-      await boardPage.queueProtectedRectangle("turnstile-error-rect"),
-    ).toEqual({
+    const rectId = await boardPage.createItemId("r");
+    await expect(await boardPage.queueProtectedRectangle(rectId)).toEqual({
       overlayPresent: true,
       pendingWrites: 1,
       validated: false,
@@ -262,11 +258,11 @@ test("turnstile widget errors preserve queued writes until a later success", asy
       validated: true,
     });
 
-    await expect(page.locator("rect#turnstile-error-rect")).toBeVisible();
+    await expect(page.locator(`rect#${rectId}`)).toBeVisible();
     await server.waitForStoredBoard(
       server.dataPath,
       "anonymous",
-      (storedBoard) => storedBoard["turnstile-error-rect"] != null,
+      (storedBoard) => storedBoard[rectId] != null,
     );
   } finally {
     await closeServer(verifyServer);

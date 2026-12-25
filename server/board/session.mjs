@@ -17,6 +17,7 @@ import { SerialTaskQueue } from "./serial_task_queue.mjs";
  *   acceptPersistentMutation: (
  *     mutation: NormalizedMessageData,
  *     nowMs?: number,
+ *     validate?: () => string | null,
  *   ) => Promise<
  *     | {ok: true, value: NormalizedMessageData, entry: MutationLogEntry}
  *     | {ok: false, reason: string, followup?: MutationLogEntry[]}
@@ -36,8 +37,10 @@ export function createBoardSession(board) {
   return {
     board,
     drain: () => queue.pending,
-    async acceptPersistentMutation(mutation, nowMs = Date.now()) {
+    async acceptPersistentMutation(mutation, nowMs = Date.now(), validate) {
       return queue.runExclusive(() => {
+        const reason = validate?.();
+        if (reason) return { ok: false, reason };
         const result = board.processMessage(mutation);
         if (result.ok === false) {
           const followup = result.effects?.map((effect) =>

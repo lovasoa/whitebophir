@@ -24,6 +24,7 @@
  * @licend
  */
 
+import { CREATOR_PREFIX_BY_TOOL } from "../../js/creator_id.js";
 import { VIEWPORT_LAYOUT_EVENT } from "../../js/board_viewport.js";
 import { createBoardHtmlOverlay } from "../../js/board_html_overlay.js";
 import { logFrontendEvent } from "../../js/frontend_logging.js";
@@ -435,7 +436,8 @@ function textChangeHandler(state, evt) {
   if (state.input.value !== nextText) state.input.value = nextText;
   if (evt.type === "input") state.privacyWarning.update(nextText);
   if (state.curText.id === "" && nextText !== "") {
-    state.curText.id = state.ids.generateUID("t");
+    if (!state.ids.alias) return;
+    state.curText.id = state.ids.generateCreatorID(CREATOR_PREFIX_BY_TOOL.text);
     state.writes.drawAndSend(createTextMessage(state));
   }
   const activeTextElement = getActiveTextElement(state);

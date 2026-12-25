@@ -67,9 +67,10 @@ test.describe("JWT auth and readonly flows", () => {
     });
     await expect(boardPage.tool("pencil")).toBeVisible();
     await expect(boardPage.settings).toBeVisible();
+    const editorId = await boardPage.createItemId("r");
     await boardPage.emitBroadcast({
       type: MutationType.CREATE,
-      id: "readonly-editor-rect",
+      id: editorId,
       tool: Rectangle.id,
       x: 10,
       y: 10,
@@ -81,7 +82,7 @@ test.describe("JWT auth and readonly flows", () => {
     await server.waitForStoredBoard(
       server.dataPath,
       "readonly-test",
-      (storedBoard) => !!storedBoard["readonly-editor-rect"],
+      (storedBoard) => !!storedBoard[editorId],
     );
     await page.reload();
     await expect(page.locator(readonlySelector)).toBeVisible();

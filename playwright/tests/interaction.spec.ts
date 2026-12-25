@@ -145,7 +145,8 @@ test.describe("single-page interactions", () => {
     await boardPage.waitForBoardWritable();
     await peerBoard.waitForBoardWritable();
     await boardPage.selectTool("hand");
-    const queued = await page.evaluate(async () => {
+    const copyId = await boardPage.createItemId("r");
+    const queued = await page.evaluate(async (copyId) => {
       const app = window.WBOApp;
       const js = "/js/";
       const tools = "/tools/";
@@ -161,7 +162,7 @@ test.describe("single-page interactions", () => {
       for (const [id, newid] of [
         ["seed-rect", "queued-copy-source"],
         ["queued-copy-source", "queued-copy-child"],
-        ["unrelated-rect", "after-copy"],
+        ["unrelated-rect", copyId],
       ]) {
         app.writes.drawAndSend({
           tool: TOOL_CODE_BY_ID.hand,
@@ -177,7 +178,7 @@ test.describe("single-page interactions", () => {
         dependent: entries[1]?.dependsOn.has(firstEntry.clientMutationId),
         independent: entries[2]?.dependsOn.size === 0,
       };
-    });
+    }, copyId);
     expect(queued).toEqual({
       buffered: 3,
       journal: 3,
@@ -214,15 +215,15 @@ test.describe("single-page interactions", () => {
       for (const write of app.writes.bufferedWrites) write.notBeforeMs = 0;
       app.writes.pumpBufferedWrites();
     });
-    await expect(page.locator("#after-copy")).toHaveCount(1);
-    await expect(peer.locator("#after-copy")).toHaveCount(1);
+    await expect(page.locator(`#${copyId}`)).toHaveCount(1);
+    await expect(peer.locator(`#${copyId}`)).toHaveCount(1);
     await server.waitForStoredBoard(
       server.dataPath,
       boardName,
       (stored) =>
         Object.keys(stored).length === 2 &&
         !!stored["unrelated-rect"] &&
-        !!stored["after-copy"],
+        !!stored[copyId],
     );
   });
 

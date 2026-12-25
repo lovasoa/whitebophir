@@ -704,3 +704,39 @@ test.describe("drawing and persistence", () => {
     expect(state.iconSrc).toBe("");
   });
 });
+
+test("an expired creation rolls back and the next drawing uses corrected server time", async ({
+  boardPage,
+  page,
+  server,
+}) => {
+  const board = "creator-clock";
+  await boardPage.gotoBoard(board, { lang: "en" });
+  await boardPage.waitForBoardWritable();
+  await page.evaluate(() => {
+    const { ids } = window.WBOApp;
+    ids.setCreatorIdentity(ids.alias, Date.now() - 600_000);
+  });
+  await boardPage.drawRectangle(
+    "#123456",
+    { x: 100, y: 100 },
+    { x: 240, y: 240 },
+  );
+  await expect(page.locator("#boardStatusTitle")).toContainText(
+    "Time has been synced",
+  );
+  await expect(page.locator("#drawingArea rect")).toHaveCount(0);
+  await boardPage.drawRectangle(
+    "#654321",
+    { x: 300, y: 300 },
+    { x: 400, y: 400 },
+  );
+  const id = await page.locator("#drawingArea rect").getAttribute("id");
+  if (!id) throw new Error("Missing rectangle ID");
+  expect(id).toMatch(/^r[A-Za-z0-9_-]{20}$/);
+  await server.waitForStoredBoard(
+    server.dataPath,
+    board,
+    (stored) => Object.keys(stored).length === 1 && !!stored[id],
+  );
+});

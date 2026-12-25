@@ -22,7 +22,6 @@ export const boot = createShapeToolBoot({
     icon: "icon-square.svg",
     constrain: constrainEqualSpanToBoard,
   },
-  uidPrefix: "r",
   applyShapeGeometry: (rect, data) => {
     const rectangle = /** @type {SVGRectElement} */ (rect);
     const x = data.x ?? data.x2;

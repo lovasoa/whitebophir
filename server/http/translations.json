@@ -154,7 +154,9 @@
     "anonymous_welcome_safety": "قد لا يكون الناس كما يعرّفون أنفسهم. إذا طلب منك أحد أن تتحدث معه سرًا أو ترسل صورًا بلا ملابس، فتوقّف عن الرد وأخبر شخصًا بالغًا تثق به.",
     "anonymous_welcome_read_rules": "اقرأ كل القواعد",
     "anonymous_welcome_dismiss": "فهمت",
-    "rules_safety_link": "القواعد والسلامة"
+    "rules_safety_link": "القواعد والسلامة",
+    "creator_id_time_error": "تأخرت التعديلات أو اختلف الوقت. جارٍ إعادة المزامنة؛ حاول مجددًا.",
+    "creator_id_reload_error": "تعذّر حفظ التعديل. أعد تحميل الصفحة وحاول مجددًا."
   },
   "be": {
     "nickname_edit": "Змяніць псеўданім на ўсіх дошках",
@@ -311,7 +313,9 @@
     "anonymous_welcome_safety": "Людзі могуць быць не тымі, за каго сябе выдаюць. Калі хтосьці просіць перапісвацца ўпотай або даслаць фота без адзення, перастань адказваць і раскажы даросламу, якому давяраеш.",
     "anonymous_welcome_read_rules": "Чытаць усе правілы",
     "anonymous_welcome_dismiss": "Зразумела",
-    "rules_safety_link": "Правілы і бяспека"
+    "rules_safety_link": "Правілы і бяспека",
+    "creator_id_time_error": "Змены затрымаліся або час адрозніваецца. Сінхранізацыя аднаўляецца; паспрабуйце зноў.",
+    "creator_id_reload_error": "Не ўдалося захаваць змену. Абнавіце старонку і паспрабуйце зноў."
   },
   "ca": {
     "nickname_edit": "Edita el sobrenom a totes les pissarres",
@@ -468,7 +472,9 @@
     "anonymous_welcome_safety": "Les persones poden no ser qui diuen que són. Si algú et demana que parleu en secret o que enviïs fotos de persones despullades, deixa de respondre i explica-ho a una persona adulta de confiança.",
     "anonymous_welcome_read_rules": "Llegeix totes les normes",
     "anonymous_welcome_dismiss": "Entesos",
-    "rules_safety_link": "Normes i seguretat"
+    "rules_safety_link": "Normes i seguretat",
+    "creator_id_time_error": "Els canvis s’han retardat o l’hora no coincideix. S’està sincronitzant; torna-ho a provar.",
+    "creator_id_reload_error": "No s’ha pogut desar el canvi. Recarrega la pàgina i torna-ho a provar."
   },
   "de": {
     "nickname_edit": "Spitznamen für alle Tafeln bearbeiten",
@@ -625,7 +631,9 @@
     "anonymous_welcome_safety": "Menschen sind vielleicht nicht die, für die sie sich ausgeben. Wenn dich jemand bittet, heimlich zu chatten oder Nacktfotos zu schicken, antworte nicht mehr und erzähle es einer erwachsenen Person, der du vertraust.",
     "anonymous_welcome_read_rules": "Alle Regeln lesen",
     "anonymous_welcome_dismiss": "Verstanden",
-    "rules_safety_link": "Regeln & Sicherheit"
+    "rules_safety_link": "Regeln & Sicherheit",
+    "creator_id_time_error": "Änderungen wurden verzögert oder die Uhrzeit stimmt nicht. Synchronisierung läuft; bitte erneut versuchen.",
+    "creator_id_reload_error": "Änderung konnte nicht gespeichert werden. Seite neu laden und erneut versuchen."
   },
   "en": {
     "nickname_edit": "Edit nickname on all boards",
@@ -782,7 +790,9 @@
     "anonymous_welcome_safety": "People may not be who they say they are. If someone asks for secret chats or naked pictures, stop replying and tell an adult you trust.",
     "anonymous_welcome_read_rules": "Read all rules",
     "anonymous_welcome_dismiss": "Got it",
-    "rules_safety_link": "Rules & safety"
+    "rules_safety_link": "Rules & safety",
+    "creator_id_time_error": "This edit arrived too early or too late. Time has been synced. Try again.",
+    "creator_id_reload_error": "Could not save the edit. Reload the page and try again."
   },
   "es": {
     "nickname_edit": "Editar el apodo en todas las pizarras",
@@ -939,7 +949,9 @@
     "anonymous_welcome_safety": "Las personas pueden no ser quienes dicen ser. Si alguien te pide hablar en secreto o enviar fotos de personas desnudas, deja de responder y cuéntaselo a una persona adulta de confianza.",
     "anonymous_welcome_read_rules": "Lee todas las normas",
     "anonymous_welcome_dismiss": "Entendido",
-    "rules_safety_link": "Normas y seguridad"
+    "rules_safety_link": "Normas y seguridad",
+    "creator_id_time_error": "Los cambios se retrasaron o la hora no coincide. Sincronizando; inténtalo de nuevo.",
+    "creator_id_reload_error": "No se pudo guardar el cambio. Recarga la página e inténtalo de nuevo."
   },
   "fr": {
     "nickname_edit": "Modifier le pseudo sur tous les tableaux",
@@ -1096,7 +1108,9 @@
     "anonymous_welcome_safety": "Les gens ne sont pas toujours ceux qu’ils prétendent être. Si quelqu’un te demande de discuter en secret ou d’envoyer des photos de personnes nues, arrête de répondre et parles-en à un adulte en qui tu as confiance.",
     "anonymous_welcome_read_rules": "Lire toutes les règles",
     "anonymous_welcome_dismiss": "J’ai compris",
-    "rules_safety_link": "Règles et sécurité"
+    "rules_safety_link": "Règles et sécurité",
+    "creator_id_time_error": "Les modifications ont été retardées ou l’heure diffère. Synchronisation en cours ; réessayez.",
+    "creator_id_reload_error": "Impossible d’enregistrer la modification. Rechargez la page et réessayez."
   },
   "hu": {
     "nickname_edit": "Becenév szerkesztése minden táblán",
@@ -1253,7 +1267,9 @@
     "anonymous_welcome_safety": "Az emberek nem mindig azok, akiknek mondják magukat. Ha valaki titkos beszélgetésre kér vagy meztelen képeket kér tőled, ne válaszolj többé, és szólj egy felnőttnek, akiben megbízol!",
     "anonymous_welcome_read_rules": "Az összes szabály",
     "anonymous_welcome_dismiss": "Értem",
-    "rules_safety_link": "Szabályok és biztonság"
+    "rules_safety_link": "Szabályok és biztonság",
+    "creator_id_time_error": "A módosítások késve érkeztek, vagy eltér az idő. Újraszinkronizálás folyamatban; próbáld újra.",
+    "creator_id_reload_error": "A módosítás nem menthető. Töltsd újra az oldalt, és próbáld újra."
   },
   "id": {
     "nickname_edit": "Ubah nama panggilan di semua papan",
@@ -1410,7 +1426,9 @@
     "anonymous_welcome_safety": "Orang bisa berpura-pura menjadi orang lain. Jika seseorang mengajakmu mengobrol diam-diam atau meminta foto tanpa pakaian, berhenti membalas dan beri tahu orang dewasa yang kamu percaya.",
     "anonymous_welcome_read_rules": "Baca semua aturan",
     "anonymous_welcome_dismiss": "Mengerti",
-    "rules_safety_link": "Aturan & keselamatan"
+    "rules_safety_link": "Aturan & keselamatan",
+    "creator_id_time_error": "Perubahan tertunda atau waktu berbeda. Menyinkronkan ulang; coba lagi.",
+    "creator_id_reload_error": "Perubahan tidak dapat disimpan. Muat ulang halaman dan coba lagi."
   },
   "it": {
     "nickname_edit": "Modifica il soprannome su tutte le lavagne",
@@ -1567,7 +1585,9 @@
     "anonymous_welcome_safety": "Le persone potrebbero non essere chi dicono di essere. Se qualcuno ti chiede di parlare in segreto o di inviare foto di persone nude, smetti di rispondere e parlane con un adulto di cui ti fidi.",
     "anonymous_welcome_read_rules": "Leggi tutte le regole",
     "anonymous_welcome_dismiss": "Ho capito",
-    "rules_safety_link": "Regole e sicurezza"
+    "rules_safety_link": "Regole e sicurezza",
+    "creator_id_time_error": "Le modifiche sono arrivate in ritardo o l’orario non coincide. Sincronizzazione in corso; riprova.",
+    "creator_id_reload_error": "Impossibile salvare la modifica. Ricarica la pagina e riprova."
   },
   "ja": {
     "nickname_edit": "すべてのボードで使うニックネームを編集",
@@ -1724,7 +1744,9 @@
     "anonymous_welcome_safety": "本当の自分とはちがう人のふりをしている人もいます。だれかに「ひみつで話そう」と言われたり、はだかの写真を求められたりしたら、返事をやめて、信頼できる大人に話してね。",
     "anonymous_welcome_read_rules": "すべてのルールを読む",
     "anonymous_welcome_dismiss": "わかった",
-    "rules_safety_link": "ルールと安全"
+    "rules_safety_link": "ルールと安全",
+    "creator_id_time_error": "編集が遅延したか、時刻が異なります。再同期中です。もう一度お試しください。",
+    "creator_id_reload_error": "編集を保存できませんでした。ページを再読み込みしてもう一度お試しください。"
   },
   "my": {
     "nickname_edit": "ဘုတ်အားလုံးအတွက် အမည်ပြောင် ပြင်ရန်",
@@ -1881,7 +1903,9 @@
     "anonymous_welcome_safety": "တချို့လူတွေက သူတို့ကိုယ်သူတို့ ပြောပြထားသလို တကယ်မဟုတ်နိုင်ပါဘူး။ တစ်ယောက်ယောက်က လျှို့ဝှက်စကားပြောဖို့ ဒါမှမဟုတ် အဝတ်မပါတဲ့ပုံတွေ ပို့ဖို့ တောင်းဆိုလာရင် စာပြန်မပို့တော့ဘဲ ကိုယ်ယုံကြည်ရတဲ့ လူကြီးတစ်ယောက်ကို ပြောပြပါ။",
     "anonymous_welcome_read_rules": "စည်းကမ်းအားလုံးကို ဖတ်ရန်",
     "anonymous_welcome_dismiss": "နားလည်ပါပြီ",
-    "rules_safety_link": "စည်းကမ်းနှင့် ဘေးကင်းရေး"
+    "rules_safety_link": "စည်းကမ်းနှင့် ဘေးကင်းရေး",
+    "creator_id_time_error": "ပြင်ဆင်မှုများ ကြန့်ကြာခဲ့သည် သို့မဟုတ် အချိန်ကွာခြားနေသည်။ ပြန်လည်ချိန်ကိုက်နေသည်။ ထပ်ကြိုးစားပါ။",
+    "creator_id_reload_error": "ပြင်ဆင်မှုကို မသိမ်းနိုင်ပါ။ စာမျက်နှာကို ပြန်ဖွင့်ပြီး ထပ်ကြိုးစားပါ။"
   },
   "pt": {
     "nickname_edit": "Editar o apelido em todos os quadros",
@@ -2038,7 +2062,9 @@
     "anonymous_welcome_safety": "As pessoas podem não ser quem dizem ser. Se alguém pedir para conversar em segredo ou enviar fotos de pessoas sem roupa, pare de responder e conte a um adulto em quem você confia.",
     "anonymous_welcome_read_rules": "Leia todas as regras",
     "anonymous_welcome_dismiss": "Entendi",
-    "rules_safety_link": "Regras e segurança"
+    "rules_safety_link": "Regras e segurança",
+    "creator_id_time_error": "As alterações atrasaram ou o relógio está diferente. Sincronizando; tente novamente.",
+    "creator_id_reload_error": "Não foi possível salvar a alteração. Recarregue a página e tente novamente."
   },
   "ru": {
     "nickname_edit": "Изменить псевдоним на всех досках",
@@ -2195,7 +2221,9 @@
     "anonymous_welcome_safety": "Люди могут быть не теми, за кого себя выдают. Если кто-то просит тайно переписываться или прислать фотографии без одежды, перестань отвечать и расскажи взрослому, которому доверяешь.",
     "anonymous_welcome_read_rules": "Прочитать все правила",
     "anonymous_welcome_dismiss": "Понятно",
-    "rules_safety_link": "Правила и безопасность"
+    "rules_safety_link": "Правила и безопасность",
+    "creator_id_time_error": "Изменения задержались или время не совпадает. Идёт синхронизация; попробуйте снова.",
+    "creator_id_reload_error": "Не удалось сохранить изменение. Обновите страницу и попробуйте снова."
   },
   "sw": {
     "nickname_edit": "Badili jina la utani kwenye mbao zote",
@@ -2352,7 +2380,9 @@
     "anonymous_welcome_safety": "Watu wanaweza kujifanya kuwa watu wengine. Mtu akikuomba mzungumze kwa siri au umtumie picha za uchi, acha kumjibu na umwambie mtu mzima unayemwamini.",
     "anonymous_welcome_read_rules": "Soma sheria zote",
     "anonymous_welcome_dismiss": "Nimeelewa",
-    "rules_safety_link": "Sheria na usalama"
+    "rules_safety_link": "Sheria na usalama",
+    "creator_id_time_error": "Mabadiliko yamechelewa au saa zinatofautiana. Inasawazisha tena; jaribu tena.",
+    "creator_id_reload_error": "Haikuwezekana kuhifadhi mabadiliko. Pakia ukurasa upya na ujaribu tena."
   },
   "th": {
     "nickname_edit": "แก้ไขชื่อเล่นสำหรับทุกกระดาน",
@@ -2509,7 +2539,9 @@
     "anonymous_welcome_safety": "บางคนอาจไม่ได้เป็นอย่างที่บอก ถ้ามีใครชวนคุยแบบปิดเป็นความลับ หรือขอรูปเปลือย ให้หยุดตอบและบอกผู้ใหญ่ที่ไว้ใจได้",
     "anonymous_welcome_read_rules": "อ่านกฎทั้งหมด",
     "anonymous_welcome_dismiss": "เข้าใจแล้ว",
-    "rules_safety_link": "กฎและความปลอดภัย"
+    "rules_safety_link": "กฎและความปลอดภัย",
+    "creator_id_time_error": "การแก้ไขล่าช้าหรือเวลาไม่ตรงกัน กำลังซิงค์ใหม่ โปรดลองอีกครั้ง",
+    "creator_id_reload_error": "บันทึกการแก้ไขไม่ได้ โปรดโหลดหน้าใหม่แล้วลองอีกครั้ง"
   },
   "uk": {
     "nickname_edit": "Змінити псевдонім на всіх дошках",
@@ -2666,7 +2698,9 @@
     "anonymous_welcome_safety": "Люди можуть бути не тими, за кого себе видають. Якщо хтось просить таємно листуватися або надіслати фото без одягу, припини відповідати й розкажи дорослому, якому довіряєш.",
     "anonymous_welcome_read_rules": "Прочитати всі правила",
     "anonymous_welcome_dismiss": "Зрозуміло",
-    "rules_safety_link": "Правила й безпека"
+    "rules_safety_link": "Правила й безпека",
+    "creator_id_time_error": "Зміни затрималися або час не збігається. Триває синхронізація; спробуйте ще раз.",
+    "creator_id_reload_error": "Не вдалося зберегти зміну. Оновіть сторінку та спробуйте ще раз."
   },
   "vi": {
     "nickname_edit": "Sửa biệt danh trên tất cả bảng",
@@ -2823,7 +2857,9 @@
     "anonymous_welcome_safety": "Có người có thể giả vờ là người khác. Nếu ai đó rủ bạn trò chuyện bí mật hoặc xin ảnh không mặc quần áo, hãy ngừng trả lời và kể với một người lớn mà bạn tin tưởng.",
     "anonymous_welcome_read_rules": "Đọc tất cả quy tắc",
     "anonymous_welcome_dismiss": "Đã hiểu",
-    "rules_safety_link": "Quy tắc và an toàn"
+    "rules_safety_link": "Quy tắc và an toàn",
+    "creator_id_time_error": "Các thay đổi bị trễ hoặc giờ không khớp. Đang đồng bộ lại; hãy thử lại.",
+    "creator_id_reload_error": "Không thể lưu thay đổi. Hãy tải lại trang và thử lại."
   },
   "zh-CN": {
     "nickname_edit": "编辑所有白板上的昵称",
@@ -2980,7 +3016,9 @@
     "anonymous_welcome_safety": "有些人可能会假装成别人。如果有人要求你瞒着别人聊天，或向你索要没穿衣服的照片，请停止回复，并告诉你信任的大人。",
     "anonymous_welcome_read_rules": "阅读全部规则",
     "anonymous_welcome_dismiss": "知道了",
-    "rules_safety_link": "规则与安全"
+    "rules_safety_link": "规则与安全",
+    "creator_id_time_error": "编辑延迟或时钟不同步。正在重新同步，请重试。",
+    "creator_id_reload_error": "无法保存编辑。请重新加载页面后重试。"
   },
   "zh-TW": {
     "nickname_edit": "編輯所有白板上的暱稱",
@@ -3137,7 +3175,9 @@
     "anonymous_welcome_safety": "有些人可能會假裝成別人。如果有人要求你瞞著別人聊天，或向你索取沒穿衣服的照片，請停止回覆，並告訴你信任的大人。",
     "anonymous_welcome_read_rules": "閱讀所有規則",
     "anonymous_welcome_dismiss": "知道了",
-    "rules_safety_link": "規則與安全"
+    "rules_safety_link": "規則與安全",
+    "creator_id_time_error": "編輯延遲或時鐘不同步。正在重新同步，請再試一次。",
+    "creator_id_reload_error": "無法儲存編輯。請重新載入頁面後再試。"
   },
   "pl": {
     "nickname_edit": "Zmień pseudonim na wszystkich tablicach",
@@ -3294,6 +3334,8 @@
     "anonymous_welcome_safety": "Ludzie mogą nie być tymi, za których się podają. Jeśli ktoś prosi o rozmowy w tajemnicy lub o nagie zdjęcia, przestań odpowiadać i powiedz o tym dorosłej osobie, której ufasz.",
     "anonymous_welcome_read_rules": "Przeczytaj wszystkie zasady",
     "anonymous_welcome_dismiss": "Rozumiem",
-    "rules_safety_link": "Zasady i bezpieczeństwo"
+    "rules_safety_link": "Zasady i bezpieczeństwo",
+    "creator_id_time_error": "Zmiany dotarły z opóźnieniem lub czas się różni. Trwa synchronizacja; spróbuj ponownie.",
+    "creator_id_reload_error": "Nie udało się zapisać zmiany. Odśwież stronę i spróbuj ponownie."
   }
 }

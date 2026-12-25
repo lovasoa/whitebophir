@@ -311,6 +311,8 @@ export type MountedAppToolPromise = Promise<MaybeMountedAppTool>;
 export type MountedToolRegistry = ToolNameMap<MountedAppTool>;
 
 export type AppBoardState = {
+  creatorAlias?: string;
+  serverTime?: number;
   readonly: boolean;
   canEdit?: boolean;
   canUseRestrictedTools?: boolean;
@@ -326,6 +328,7 @@ export type AppBoardState = {
 };
 
 export type MutationRejectedPayload = {
+  serverTime?: number;
   clientMutationId?: string;
   reason: string;
 };

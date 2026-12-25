@@ -568,7 +568,19 @@ function executionCount(coverage) {
   return count;
 }
 
+const { createCreatorIdGenerator } = require("../client-data/js/creator_id.js");
+const itemIds = createCreatorIdGenerator(0);
+
+/** @param {CreatedSocket} client @param {string} [prefix] */
+function createItemId(client, prefix = "r") {
+  const state = client.emitted.find(
+    ({ event, payload }) => event === "boardstate" && payload?.creatorAlias,
+  );
+  return itemIds.generate(prefix, Date.now(), state?.payload.creatorAlias);
+}
+
 module.exports = {
+  createItemId,
   BOARD_DATA_PATH,
   BOARD_CAPABILITIES_PATH,
   CONFIG_PATH,

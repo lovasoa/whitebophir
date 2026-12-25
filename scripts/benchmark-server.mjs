@@ -1,3 +1,4 @@
+import { createCreatorIdGenerator } from "../client-data/js/creator_id.js";
 import {
   generateUserSecret,
   USER_SECRET_COOKIE_NAME,
@@ -344,7 +345,10 @@ function buildBroadcastSeed() {
   }
   return board;
 }
-function buildBroadcastMessages() {
+/** @param {string} alias */
+function buildBroadcastMessages(alias) {
+  const ids = createCreatorIdGenerator(0);
+  const now = Date.now();
   return Array.from({ length: broadcastCount }, (_, index) => {
     if (index % 4 === 0)
       return {
@@ -374,7 +378,7 @@ function buildBroadcastMessages() {
     return {
       tool: Rectangle.id,
       type: MutationType.CREATE,
-      id: `shape-${index}`,
+      id: ids.generate("r", now, alias),
       color,
       size: 10,
       x: index % 3000,
@@ -513,7 +517,6 @@ try {
   }
 
   if (moderation) {
-    const broadcastMessages = buildBroadcastMessages();
     forceGc();
     await maybeWriteProfiles(async () => {
       return bench(
@@ -534,6 +537,9 @@ try {
             socketContext.socket,
             broadcastBenchmarkConfig,
             moderation,
+          );
+          const broadcastMessages = buildBroadcastMessages(
+            socketContext.socket.creatorAlias,
           );
           const broadcast = socketContext.handlers.broadcast;
           if (typeof broadcast !== "function") {

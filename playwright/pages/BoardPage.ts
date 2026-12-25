@@ -498,7 +498,7 @@ window.turnstile = {
         };
         const startPencilPath = (tools: AppToolsState, path: PencilPath) => {
           tools.preferences.setColor(path.color);
-          const lineId = tools.ids.generateUID("l");
+          const lineId = tools.ids.generateCreatorID("l");
           tools.writes.drawAndSend({
             tool: pencilToolCode,
             type: createType,
@@ -937,6 +937,14 @@ window.turnstile = {
       );
     });
     return { afterDuplicate, afterDelete };
+  }
+
+  async createItemId(prefix: "l" | "r") {
+    await this.waitForBoardWritable();
+    return this.page.evaluate(
+      (prefix) => window.WBOApp.ids.generateCreatorID(prefix),
+      prefix,
+    );
   }
 
   async emitBroadcast(message: Record<string, unknown>) {

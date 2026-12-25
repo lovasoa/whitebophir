@@ -24,6 +24,7 @@
  * @licend
  */
 
+import { CREATOR_PREFIX_BY_TOOL } from "../../js/creator_id.js";
 import { beginDrawingPerformance } from "../../js/drawing_performance.js";
 import { drawingPointerFor } from "../../js/drawing_pointer.js";
 import { logFrontendEvent } from "../../js/frontend_logging.js";
@@ -182,7 +183,7 @@ function createLineMessage(state, lineId) {
  * @returns {PencilPressEffect}
  */
 export function createPencilPressEffect(state) {
-  const lineId = state.ids.generateUID("l");
+  const lineId = state.ids.generateCreatorID(CREATOR_PREFIX_BY_TOOL.pencil);
   return {
     lineId,
     createMessage: createLineMessage(state, lineId),

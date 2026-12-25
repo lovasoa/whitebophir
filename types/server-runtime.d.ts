@@ -111,6 +111,7 @@ export type SocketBoardPermissionContext = {
 };
 
 export type AppSocket = import("socket.io").Socket & {
+  creatorAlias?: string;
   personalInfoReportAt?: number;
   boardName?: string;
   boardPermissionContext?: SocketBoardPermissionContext;

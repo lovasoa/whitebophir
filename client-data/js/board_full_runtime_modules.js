@@ -1,3 +1,4 @@
+import { createCreatorIdGenerator } from "./creator_id.js";
 import { getToolRuntimeAssetPath } from "../tools/tool-defaults.js";
 import { USER_GROUPS, groupForUser } from "./moderation_groups.js";
 import RateLimitCommon from "./rate_limit_common.js";
@@ -65,6 +66,33 @@ export class InteractionModule {
 }
 
 export class IdModule {
+  generator = createCreatorIdGenerator(
+    crypto.getRandomValues(new Uint32Array(1))[0] ?? 0,
+  );
+  alias = "";
+  serverTime = 0;
+  receivedAt = 0;
+
+  /** @param {string} alias @param {number} serverTime */
+  setCreatorIdentity(alias, serverTime) {
+    this.alias = alias;
+    this.serverTime = serverTime;
+    this.receivedAt = performance.now();
+  }
+
+  clearCreatorIdentity() {
+    this.alias = "";
+  }
+
+  /** @param {string} prefix */
+  generateCreatorID(prefix) {
+    return this.generator.generate(
+      prefix,
+      Math.floor(this.serverTime + performance.now() - this.receivedAt),
+      this.alias,
+    );
+  }
+
   generateUID(prefix = "") {
     return prefix + crypto.getRandomValues(new Uint32Array(4)).join("-");
   }

@@ -1,3 +1,4 @@
+import { createCreatorIdGenerator } from "../client-data/js/creator_id.js";
 // Generated data only. npm run bench:drawing. JSON lines compare collection off/on
 // on sparse/dense boards, at normal/6x CPU. Optional WBO_BENCH_REPEATS (default 3).
 import { fork } from "node:child_process";
@@ -110,6 +111,7 @@ try {
             isMobile: touch,
           });
           const cdp = await page.context().newCDPSession(page);
+          const peerIds = /** @type {string[]} */ ([]);
           const peers = /** @type {any[]} */ ([]);
           const rejected = /** @type {unknown[]} */ ([]);
           let peerTimer;
@@ -194,13 +196,20 @@ try {
                   /** @param {unknown} reason */ (reason) =>
                     rejected.push(reason),
                 );
-                await once(peer, "connect", {
+                const [state] = await once(peer, "boardstate", {
                   signal: AbortSignal.timeout(10000),
                 });
+                peerIds.push(
+                  createCreatorIdGenerator(i).generate(
+                    "l",
+                    state.serverTime,
+                    state.creatorAlias,
+                  ),
+                );
                 peer.emit("broadcast", {
                   tool: TOOL_CODE_BY_ID.pencil,
                   type: MutationType.CREATE,
-                  id: `peer-${repeat}-${i}`,
+                  id: peerIds[i],
                   color: "#123456",
                   size: 10,
                 });
@@ -210,7 +219,7 @@ try {
                   peer.emit("broadcast", {
                     tool: TOOL_CODE_BY_ID.pencil,
                     type: MutationType.APPEND,
-                    parent: `peer-${repeat}-${i}`,
+                    parent: peerIds[i],
                     x: 1500 + peerPoint * 7,
                     y: Math.round(
                       2000 + i * 100 + 30 * Math.sin(peerPoint / 5),
@@ -297,7 +306,7 @@ try {
               if (rejected.length) throw new Error(JSON.stringify(rejected));
               await page.waitForFunction(
                 ({
-                  repeat,
+                  peerIds,
                   peerPoint,
                   peerCount,
                   transforms,
@@ -305,7 +314,7 @@ try {
                 }) => {
                   for (let i = 0; i < peerCount; i++) {
                     const line = /** @type {SVGPathElement | null} */ (
-                      document.getElementById(`peer-${repeat}-${i}`)
+                      document.getElementById(peerIds[i] ?? "")
                     );
                     const values = line
                       ?.getAttribute("d")
@@ -338,7 +347,7 @@ try {
                   }
                   return true;
                 },
-                { repeat, peerPoint, peerCount, transforms, transformedItems },
+                { peerIds, peerPoint, peerCount, transforms, transformedItems },
               );
             }
             await page.waitForFunction((active) => {

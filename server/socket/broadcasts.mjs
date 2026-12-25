@@ -1,3 +1,4 @@
+import { validateCreatorIds } from "./creator_admission.mjs";
 import WBOMessageCommon from "../../client-data/js/message_common.js";
 import {
   formatMessageTypeTag,
@@ -118,8 +119,9 @@ function emitMutationRejected(socket, data, reason) {
     typeof data?.clientMutationId === "string" && data.clientMutationId
       ? data.clientMutationId
       : undefined;
-  /** @type {{reason: string, clientMutationId?: string}} */
+  /** @type {{reason: string, clientMutationId?: string, serverTime?:number}} */
   const payload = { reason };
+  if (reason === "creator_id_time") payload.serverTime = Date.now();
   if (clientMutationId) {
     payload.clientMutationId = clientMutationId;
   }
@@ -300,9 +302,21 @@ async function handleBroadcastWriteMessage(
     return;
   }
 
+  const mutationType = getMutationType(normalizedData);
+  const validatesCreator =
+    mutationType === MutationType.CREATE || mutationType === MutationType.BATCH;
   const result = await getBoardSession(board).acceptPersistentMutation(
     normalizedData,
     now,
+    validatesCreator
+      ? () =>
+          validateCreatorIds(
+            board,
+            normalizedData,
+            socket.creatorAlias,
+            Date.now(),
+          )
+      : undefined,
   );
   if (result.ok === false) {
     rejectBoardWrite(

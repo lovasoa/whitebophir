@@ -168,25 +168,32 @@ test("an unavailable replay tool asks for refresh without reconnecting or losing
     size: 10,
     opacity: 1,
   };
-  await peerBoard.emitBroadcast({ ...rectangle, id: "remote-first" });
+  const first = await peerBoard.createItemId("r");
+  const next = await peerBoard.createItemId("r");
+  await peerBoard.emitBroadcast({ ...rectangle, id: first });
   await expect
     .poll(() =>
-      page.evaluate(() => ({
-        connected: window.WBOApp.connection.socket?.connected,
-        pending: window.WBOApp.toolRegistry.pendingMessages.rectangle?.some(
-          (message) => "id" in message && message.id === "remote-first",
-        ),
-      })),
+      page.evaluate(
+        (first) => ({
+          connected: window.WBOApp.connection.socket?.connected,
+          pending: window.WBOApp.toolRegistry.pendingMessages.rectangle?.some(
+            (message) => "id" in message && message.id === first,
+          ),
+        }),
+        first,
+      ),
     )
     .toEqual({ connected: true, pending: true });
-  await peerBoard.emitBroadcast({ ...rectangle, id: "remote-next" });
-  await page.waitForFunction(() =>
-    window.WBOApp.replay.incomingBroadcastQueue.some(
-      (message) =>
-        "mutation" in message &&
-        "id" in message.mutation &&
-        message.mutation.id === "remote-next",
-    ),
+  await peerBoard.emitBroadcast({ ...rectangle, id: next });
+  await page.waitForFunction(
+    (next) =>
+      window.WBOApp.replay.incomingBroadcastQueue.some(
+        (message) =>
+          "mutation" in message &&
+          "id" in message.mutation &&
+          message.mutation.id === next,
+      ),
+    next,
   );
   await page.waitForFunction(() => window.WBOApp.toolRegistry.lazyBootEnabled);
   await page.evaluate(() => {

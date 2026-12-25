@@ -67,6 +67,7 @@ export function compileToolListeners(Tools, tool) {
       if (
         tool === Tools.toolRegistry.current &&
         (Tools.toolRegistry.shouldDisableTool(tool.name) ||
+          (isPress && tool.requiredCapability && !Tools.ids.alias) ||
           (isPress &&
             (!Tools.toolRegistry.canInteractWithTool(tool.name) ||
               Tools.turnstile.requestSelectedToolValidation())))

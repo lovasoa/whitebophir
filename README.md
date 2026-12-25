@@ -51,16 +51,12 @@ PORT=5001 npm start
 
 Set `HOST=127.0.0.1` to listen only on loopback when using a reverse proxy.
 For development, use `npm ci` to include test and lint dependencies.
+[Contribute a translation](https://github.com/lovasoa/whitebophir/wiki/How-to-translate-WBO-into-your-own-language).
 
 ### Running WBO on a subfolder
 
 To serve WBO under `/wbo`, set `WBO_BASE_PATH=/wbo` and configure a
 [reverse proxy](https://github.com/lovasoa/whitebophir/wiki/Setup-behind-Reverse-Proxies).
-
-## Translations
-
-WBO is available in multiple languages. The translations are stored in [`server/http/translations.json`](./server/http/translations.json).
-If you feel like contributing to this collaborative project, you can [translate WBO into your own language](https://github.com/lovasoa/whitebophir/wiki/How-to-translate-WBO-into-your-own-language).
 
 ## Authentication
 
@@ -135,8 +131,11 @@ Browser telemetry uses User Timing entries named `wbo.*`; measures carry `detail
 Stop WBO to back up all of `WBO_HISTORY_DIR`. Run one process per directory.
 A crash can lose edits since the last completed SVG save.
 
-`state/wbo.sqlite` stores ban history, temporary grants, and board connection
-timestamps. Include it in backups.
+Back up `state/wbo.sqlite` with the SVGs. It stores moderation, connection history
+and per-board browser aliases. For new objects, match the last eight ID characters
+to `creator_aliases.alias` and the board to find the creator’s cookie fingerprint.
+Anyone viewing the SVG can link creations on that board. Copies identify the copier.
+Edits, legacy IDs and browsers without cookies have no persistent attribution.
 
 With WBO stopped, convert old `board-*.json` files by running
 `node scripts/migrate-json-boards.mjs /path/to/history` as the board directory

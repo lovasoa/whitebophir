@@ -1,3 +1,4 @@
+const { createItemId } = require("./test_helpers.js");
 const { UserGroup } = require("../client-data/js/moderation_groups.js");
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -376,11 +377,12 @@ test("connection replay and live broadcasts carry contiguous seq for determinist
           size: "4",
         },
       });
+      const rectId = createItemId(created);
       await invoke(
         created,
         "broadcast",
         rectangleCreate({
-          id: "rect-1",
+          id: rectId,
           color: "#123456",
           size: 4,
           x: 0,
@@ -397,7 +399,7 @@ test("connection replay and live broadcasts carry contiguous seq for determinist
       assert.deepEqual(liveBroadcast.mutation, {
         tool: Rectangle.id,
         type: MutationType.CREATE,
-        id: "rect-1",
+        id: rectId,
         color: "#123456",
         size: 10,
         x: 0,
@@ -493,7 +495,11 @@ test("socket boardstate uses the same capability-shaped state as rendered board 
       const boardStateEvent = created.emitted.find(
         (event) => event.event === "boardstate",
       );
-      assert.deepEqual(getRequiredValue(boardStateEvent).payload, {
+      const { creatorAlias, serverTime, ...capabilities } =
+        getRequiredValue(boardStateEvent).payload;
+      assert.match(creatorAlias, /^[A-Za-z0-9_-]{8}$/);
+      assert.ok(Number.isSafeInteger(serverTime));
+      assert.deepEqual(capabilities, {
         readonly: false,
         canEdit: true,
         canClear: true,
@@ -600,11 +606,12 @@ test("temporary moderators can edit but cannot clear, and grants update every ta
       assert.equal(latestState(target)?.canUnban, false);
       assert.equal(latestState(target)?.canClear, false);
 
+      const rectId = createItemId(target);
       await invoke(
         target,
         "broadcast",
         rectangleCreate({
-          id: "temporary-mod-drawing",
+          id: rectId,
           x: 10,
           y: 10,
           x2: 30,
@@ -614,12 +621,12 @@ test("temporary moderators can edit but cannot clear, and grants update every ta
         }),
       );
       const board = await getLoadedBoard("temporary-moderator-board");
-      assert.ok(board.get("temporary-mod-drawing"));
+      assert.ok(board.get(rectId));
       await invoke(target, "broadcast", {
         tool: Clear.id,
         type: MutationType.CLEAR,
       });
-      assert.ok(board.get("temporary-mod-drawing"));
+      assert.ok(board.get(rectId));
       await invoke(moderator, "broadcast", {
         tool: Clear.id,
         type: MutationType.CLEAR,
@@ -834,11 +841,12 @@ test("connection replay records outcome metrics with signed seq gap inputs", asy
             size: "4",
           },
         });
+        const rectId = createItemId(writer);
         await invoke(
           writer,
           "broadcast",
           rectangleCreate({
-            id: "rect-replay-metrics-1",
+            id: rectId,
             x: 0,
             y: 0,
             x2: 10,
@@ -991,9 +999,10 @@ test("connection-replay clients receive contiguous replay entries and can replay
       });
 
       const broadcast = handler(writer, "broadcast");
+      const rectId = createItemId(writer);
       await broadcast(
         rectangleCreate({
-          id: "rect-1",
+          id: rectId,
           x: 0,
           y: 0,
           x2: 10,
@@ -1007,7 +1016,7 @@ test("connection-replay clients receive contiguous replay entries and can replay
         liveBroadcastEvents(writer)[0],
       ).payload;
       assert.equal(acceptedBroadcast.seq, 1);
-      assert.equal(acceptedBroadcast.mutation.id, "rect-1");
+      assert.equal(acceptedBroadcast.mutation.id, rectId);
 
       const reconnect = await connect({
         id: "socket-seq-reconnect",
@@ -1054,9 +1063,10 @@ test("connection-replay clients with a stale cached baseline replay only newer c
         },
       });
       const broadcast = handler(writer, "broadcast");
+      const rectId1 = createItemId(writer);
       await broadcast(
         rectangleCreate({
-          id: "rect-1",
+          id: rectId1,
           x: 0,
           y: 0,
           x2: 10,
@@ -1065,9 +1075,10 @@ test("connection-replay clients with a stale cached baseline replay only newer c
           size: 4,
         }),
       );
+      const rectId2 = createItemId(writer);
       await broadcast(
         rectangleCreate({
-          id: "rect-2",
+          id: rectId2,
           x: 20,
           y: 20,
           x2: 30,
@@ -1105,7 +1116,7 @@ test("connection-replay clients with a stale cached baseline replay only newer c
           {
             tool: Rectangle.id,
             type: MutationType.CREATE,
-            id: "rect-2",
+            id: rectId2,
             x: 20,
             y: 20,
             x2: 30,
@@ -1135,9 +1146,10 @@ test("connection replay stays correct when persistence finishes between baseline
         },
       });
       const broadcast = handler(writer, "broadcast");
+      const rectId1 = createItemId(writer);
       await broadcast(
         rectangleCreate({
-          id: "rect-1",
+          id: rectId1,
           x: 0,
           y: 0,
           x2: 10,
@@ -1146,9 +1158,10 @@ test("connection replay stays correct when persistence finishes between baseline
           size: 4,
         }),
       );
+      const rectId2 = createItemId(writer);
       await broadcast(
         rectangleCreate({
-          id: "rect-2",
+          id: rectId2,
           x: 20,
           y: 20,
           x2: 30,
@@ -1189,7 +1202,7 @@ test("connection replay stays correct when persistence finishes between baseline
           {
             tool: Rectangle.id,
             type: MutationType.CREATE,
-            id: "rect-2",
+            id: rectId2,
             x: 20,
             y: 20,
             x2: 30,
@@ -1238,9 +1251,10 @@ test("connection-replay sockets receive live persistent broadcasts after connect
         _children: [],
       });
 
+      const rectId1 = createItemId(writer);
       await broadcast(
         rectangleCreate({
-          id: "rect-before-replay",
+          id: rectId1,
           x: 0,
           y: 0,
           x2: 10,
@@ -1255,9 +1269,10 @@ test("connection-replay sockets receive live persistent broadcasts after connect
         1,
       );
 
+      const rectId2 = createItemId(writer);
       await broadcast(
         rectangleCreate({
-          id: "rect-after-replay",
+          id: rectId2,
           x: 20,
           y: 20,
           x2: 30,
@@ -1290,9 +1305,10 @@ test("connection replay gaps reject connections when the requested baseline is n
         },
       });
       const broadcast = handler(writer, "broadcast");
+      const rectId1 = createItemId(writer);
       await broadcast(
         rectangleCreate({
-          id: "rect-1",
+          id: rectId1,
           x: 0,
           y: 0,
           x2: 10,
@@ -1301,9 +1317,10 @@ test("connection replay gaps reject connections when the requested baseline is n
           size: 4,
         }),
       );
+      const rectId2 = createItemId(writer);
       await broadcast(
         rectangleCreate({
-          id: "rect-2",
+          id: rectId2,
           x: 20,
           y: 20,
           x2: 30,
@@ -1372,7 +1389,7 @@ test("connection replay baseline rejection does not join the stale socket to boa
       await invoke(writer, "broadcast", {
         tool: Rectangle.id,
         type: MutationType.CREATE,
-        id: "rect-log-1",
+        id: createItemId(writer),
         x: 0,
         y: 0,
         x2: 10,
@@ -1463,11 +1480,12 @@ test("persistent writes fan out as sequenced mutation broadcasts to every peer",
         },
       };
 
+      const rectId = createItemId(writer);
       await invoke(
         writer,
         "broadcast",
         rectangleCreate({
-          id: "rect-mixed-1",
+          id: rectId,
           x: 0,
           y: 0,
           x2: 10,
@@ -1485,7 +1503,7 @@ test("persistent writes fan out as sequenced mutation broadcasts to every peer",
         {
           tool: Rectangle.id,
           type: MutationType.CREATE,
-          id: "rect-mixed-1",
+          id: rectId,
           x: 0,
           y: 0,
           x2: 10,
@@ -1656,11 +1674,12 @@ test("canClear users bypass the socket batch child-count limit", async () => {
         headers: withUserSecretCookie(moderatorSecret),
         query: { board: "large-selection-board", tool: "hand" },
       });
+      const rectId1 = createItemId(moderator);
       await invoke(
         moderator,
         "broadcast",
         rectangleCreate({
-          id: "rect-large-1",
+          id: rectId1,
           x: 0,
           y: 0,
           x2: 10,
@@ -1669,11 +1688,12 @@ test("canClear users bypass the socket batch child-count limit", async () => {
           size: 10,
         }),
       );
+      const rectId2 = createItemId(moderator);
       await invoke(
         moderator,
         "broadcast",
         rectangleCreate({
-          id: "rect-large-2",
+          id: rectId2,
           x: 20,
           y: 0,
           x2: 30,
@@ -1695,12 +1715,12 @@ test("canClear users bypass the socket batch child-count limit", async () => {
         _children: [
           {
             type: MutationType.UPDATE,
-            id: "rect-large-1",
+            id: rectId1,
             transform: { a: 1, b: 0, c: 0, d: 1, e: 5, f: 0 },
           },
           {
             type: MutationType.UPDATE,
-            id: "rect-large-2",
+            id: rectId2,
             transform: { a: 1, b: 0, c: 0, d: 1, e: 5, f: 0 },
           },
         ],
@@ -1721,12 +1741,12 @@ test("canClear users bypass the socket batch child-count limit", async () => {
         _children: [
           {
             type: MutationType.UPDATE,
-            id: "rect-large-1",
+            id: rectId1,
             transform: { a: 1, b: 0, c: 0, d: 1, e: 10, f: 0 },
           },
           {
             type: MutationType.UPDATE,
-            id: "rect-large-2",
+            id: rectId2,
             transform: { a: 1, b: 0, c: 0, d: 1, e: 10, f: 0 },
           },
         ],
@@ -1764,9 +1784,10 @@ test("rejected oversized seed updates emit a sequenced authoritative delete foll
         },
       });
       const broadcast = handler(writer, "broadcast");
+      const rectId = createItemId(writer);
       await broadcast(
         rectangleCreate({
-          id: "rect-seed",
+          id: rectId,
           x: 10,
           y: 10,
           x2: 10,
@@ -1778,7 +1799,7 @@ test("rejected oversized seed updates emit a sequenced authoritative delete foll
       );
       await broadcast(
         rectangleUpdate({
-          id: "rect-seed",
+          id: rectId,
           x: 10,
           y: 10,
           x2: 40015,
@@ -1805,12 +1826,12 @@ test("rejected oversized seed updates emit a sequenced authoritative delete foll
       assert.deepEqual(getRequiredValue(seqBroadcasts[1]).payload.mutation, {
         tool: Eraser.id,
         type: MutationType.DELETE,
-        id: "rect-seed",
+        id: rectId,
       });
       assert.deepEqual(getRequiredValue(seqBroadcasts[0]).payload.mutation, {
         tool: Rectangle.id,
         type: MutationType.CREATE,
-        id: "rect-seed",
+        id: rectId,
         clientMutationId: "cm-seed-create",
         x: 10,
         y: 10,
@@ -1822,7 +1843,7 @@ test("rejected oversized seed updates emit a sequenced authoritative delete foll
       });
 
       const loadedBoard = await getLoadedBoard("board-rejected-seed");
-      assert.equal(loadedBoard.get("rect-seed"), undefined);
+      assert.equal(loadedBoard.get(rectId), undefined);
     },
   );
 });
@@ -1846,9 +1867,10 @@ test("capacity removals share one sequence with the create in live delivery and 
         },
       });
       const broadcast = handler(writer, "broadcast");
+      const rectId1 = createItemId(writer);
       await broadcast(
         rectangleCreate({
-          id: "rect-1",
+          id: rectId1,
           x: 10,
           y: 10,
           x2: 20,
@@ -1858,9 +1880,10 @@ test("capacity removals share one sequence with the create in live delivery and 
           clientMutationId: "cm-rect-1",
         }),
       );
+      const rectId2 = createItemId(writer);
       await broadcast(
         rectangleCreate({
-          id: "rect-2",
+          id: rectId2,
           x: 20,
           y: 20,
           x2: 30,
@@ -1870,9 +1893,10 @@ test("capacity removals share one sequence with the create in live delivery and 
           clientMutationId: "cm-rect-2",
         }),
       );
+      const rectId3 = createItemId(writer);
       await broadcast(
         rectangleCreate({
-          id: "rect-3",
+          id: rectId3,
           x: 30,
           y: 30,
           x2: 40,
@@ -1891,7 +1915,7 @@ test("capacity removals share one sequence with the create in live delivery and 
       assert.deepEqual(getRequiredValue(seqBroadcasts[2]).payload.mutation, {
         tool: Rectangle.id,
         type: MutationType.CREATE,
-        id: "rect-3",
+        id: rectId3,
         clientMutationId: "cm-rect-3",
         x: 30,
         y: 30,
@@ -1900,17 +1924,17 @@ test("capacity removals share one sequence with the create in live delivery and 
         color: "#333333",
         size: 10,
         socket: "socket-live-item-trim",
-        expired: ["rect-1"],
+        expired: [rectId1],
       });
       const loadedBoard = await getLoadedBoard("board-live-item-trim");
       assert.deepEqual(loadedBoard.readMutationsAfter(2)[0].mutation.expired, [
-        "rect-1",
+        rectId1,
       ]);
-      assert.equal(loadedBoard.get("rect-1"), undefined);
-      assert.deepEqual(Object.keys(loadedBoard.board).sort(), [
-        "rect-2",
-        "rect-3",
-      ]);
+      assert.equal(loadedBoard.get(rectId1), undefined);
+      assert.deepEqual(
+        Object.keys(loadedBoard.board).sort(),
+        [rectId2, rectId3].sort(),
+      );
     },
   );
 });
@@ -1961,11 +1985,12 @@ test("socket shutdown retries the final save with users still connected", async 
         },
       });
 
+      const rectId = createItemId(created);
       await invoke(
         created,
         "broadcast",
         rectangleCreate({
-          id: "rect-shutdown",
+          id: rectId,
           color: "#123456",
           size: 4,
           x: 1,
@@ -1993,7 +2018,7 @@ test("socket shutdown retries the final save with users still connected", async 
           historyDir,
         },
       );
-      assert.match(savedSvg, /id="rect-shutdown"/);
+      assert.ok(savedSvg.includes(`id="${rectId}"`));
     },
   );
 });
@@ -2012,7 +2037,7 @@ test("socket shutdown reports a failed SVG save and finishes saving other boards
           writer,
           "broadcast",
           rectangleCreate({
-            id: boardName,
+            id: createItemId(writer),
             color: "#123456",
             size: 10,
             x: 1,
@@ -2037,7 +2062,7 @@ test("socket shutdown reports a failed SVG save and finishes saving other boards
         "utf8",
       );
       assert.match(saved, /data-wbo-seq="1"/);
-      assert.match(saved, /id="healthy-final-save"/);
+      assert.match(saved, /id="r[A-Za-z0-9_-]{20}"/);
     },
   );
 });
@@ -2057,11 +2082,12 @@ test("live broadcasts attach socket attribution and keep the user's latest non-c
           size: "4",
         },
       });
+      const rectId = createItemId(created);
       await invoke(
         created,
         "broadcast",
         rectangleCreate({
-          id: "shape-1",
+          id: rectId,
           color: "#123456",
           size: 9,
           x: 1,
@@ -2145,11 +2171,12 @@ test("same-session sockets keep a shared userId in presence but live payload att
       const secondUser = getRequiredValue(users.get("socket-b"));
       assert.equal(firstUser.userId, secondUser.userId);
 
+      const rectId = createItemId(first);
       await invoke(
         first,
         "broadcast",
         rectangleCreate({
-          id: "shape-session",
+          id: rectId,
           color: "#123456",
           size: 7,
           x: 10,
@@ -2428,11 +2455,12 @@ test("seq mismatch drops the stale board instance and disconnects attached socke
         query: { board: "stale-save-drop" },
       });
 
+      const rectId1 = createItemId(first);
       await invoke(
         first,
         "broadcast",
         rectangleCreate({
-          id: "rect-1",
+          id: rectId1,
           color: "#111111",
           size: 2,
           x: 1,
@@ -2456,11 +2484,12 @@ test("seq mismatch drops the stale board instance and disconnects attached socke
         "utf8",
       );
 
+      const rectId2 = createItemId(first);
       await invoke(
         first,
         "broadcast",
         rectangleCreate({
-          id: "rect-2",
+          id: rectId2,
           color: "#222222",
           size: 2,
           x: 5,
@@ -2484,7 +2513,7 @@ test("seq mismatch drops the stale board instance and disconnects attached socke
 
       const reloadedBoard = await getLoadedBoard("stale-save-drop");
       assert.notEqual(reloadedBoard, board);
-      assert.deepEqual(Object.keys(reloadedBoard.board), ["rect-1"]);
+      assert.deepEqual(Object.keys(reloadedBoard.board), [rectId1]);
 
       handler(reconnect, "disconnecting")("transport close");
     },
@@ -2503,11 +2532,12 @@ test("future baseline rejection does not reload when stored seq is not ahead", a
         query: { board: "future-baseline-no-reload" },
       });
 
+      const rectId = createItemId(writer);
       await invoke(
         writer,
         "broadcast",
         rectangleCreate({
-          id: "rect-1",
+          id: rectId,
           color: "#111111",
           size: 2,
           x: 1,
@@ -2549,11 +2579,12 @@ test("future baseline reloads stale board when stored seq is ahead", async () =>
         query: { board: "future-baseline-reload" },
       });
 
+      const rectId = createItemId(first);
       await invoke(
         first,
         "broadcast",
         rectangleCreate({
-          id: "rect-1",
+          id: rectId,
           color: "#111111",
           size: 2,
           x: 1,
@@ -2648,11 +2679,12 @@ test("moderator report bans reported secret and ip without disconnecting moderat
         headers: withUserSecretCookie("cccccccccccccccccccccccccccccccc"),
         query: { board: "board-report-ban", tool: "hand" },
       });
+      const rectId1 = createItemId(sameIp);
       await invoke(
         sameIp,
         "broadcast",
         rectangleCreate({
-          id: "rect-ip-ban",
+          id: rectId1,
           x: 0,
           y: 0,
           x2: 10,
@@ -2675,11 +2707,12 @@ test("moderator report bans reported secret and ip without disconnecting moderat
         headers: withUserSecretCookie(targetSecret),
         query: { board: "board-report-ban", tool: "hand" },
       });
+      const rectId2 = createItemId(sameSecret);
       await invoke(
         sameSecret,
         "broadcast",
         rectangleCreate({
-          id: "rect-secret-ban",
+          id: rectId2,
           x: 0,
           y: 0,
           x2: 10,
@@ -2698,11 +2731,12 @@ test("moderator report bans reported secret and ip without disconnecting moderat
         { clientMutationId: "cm-secret-ban", reason: "write_blocked" },
       );
 
+      const rectId3 = createItemId(moderator);
       await invoke(
         moderator,
         "broadcast",
         rectangleCreate({
-          id: "rect-mod-ok",
+          id: rectId3,
           x: 0,
           y: 0,
           x2: 10,
@@ -2847,11 +2881,12 @@ test("moderator report with zero duration warns reported user without banning", 
         headers: withUserSecretCookie(targetSecret),
         query: { board: boardName, tool: "hand" },
       });
+      const rectId = createItemId(fresh);
       await invoke(
         fresh,
         "broadcast",
         rectangleCreate({
-          id: "rect-warn-not-banned",
+          id: rectId,
           x: 0,
           y: 0,
           x2: 10,
@@ -2958,11 +2993,12 @@ test("moderator report ignores self targets without banning", async () => {
 
       assert.equal(moderator.socket.client.conn.closeCalls.length, 0);
 
+      const rectId = createItemId(moderator);
       await invoke(
         moderator,
         "broadcast",
         rectangleCreate({
-          id: "rect-self-report-ok",
+          id: rectId,
           x: 0,
           y: 0,
           x2: 10,
@@ -3015,11 +3051,12 @@ test("non-moderator report disconnects both users without banning", async () => 
         headers: withUserSecretCookie("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"),
         query: { board: "board-report-no-ban", tool: "hand" },
       });
+      const rectId = createItemId(fresh);
       await invoke(
         fresh,
         "broadcast",
         rectangleCreate({
-          id: "rect-no-ban",
+          id: rectId,
           x: 0,
           y: 0,
           x2: 10,
@@ -3283,6 +3320,67 @@ test("a connection after expiry refreshes the ban list for existing sockets", as
           [],
         );
       }
+    },
+  );
+});
+
+test("live creation and copy reject forged or stale IDs without applying partial batches", async () => {
+  const boardName = "creator-admission";
+  await createSocketScenario(
+    { boardName },
+    async ({ connect, invoke, getLoadedBoard }) => {
+      const author = await connect({
+        id: "author",
+        headers: withUserSecretCookie("a".repeat(32)),
+      });
+      const peer = await connect({
+        id: "peer",
+        headers: withUserSecretCookie("b".repeat(32)),
+      });
+      const board = await getLoadedBoard(boardName);
+      const original = createItemId(author);
+      const rect = rectangleCreate({
+        id: original,
+        x: 10,
+        y: 10,
+        x2: 100,
+        y2: 100,
+        size: 10,
+        color: "#123456",
+      });
+      await invoke(author, "broadcast", rect);
+      assert.equal(board.getSeq(), 1);
+      const forged = createItemId(author);
+      const copy = createItemId(peer);
+      for (const [id, reason] of [
+        ["legacy-rect", "invalid_creator_id"],
+        [forged, "invalid_creator_id"],
+        [`rAAAAAAAA${copy.slice(9)}`, "creator_id_time"],
+      ]) {
+        await invoke(peer, "broadcast", { ...rect, id });
+        const rejection = getRequiredValue(peer.emitted.slice(-1)[0]);
+        assert.equal(rejection.event, "mutation_rejected");
+        assert.equal(rejection.payload.reason, reason);
+        if (reason === "creator_id_time")
+          assert.ok(Number.isSafeInteger(rejection.payload.serverTime));
+      }
+      const duplicate = { type: MutationType.COPY, id: original, newid: copy };
+      await invoke(peer, "broadcast", {
+        tool: Hand.id,
+        _children: [duplicate, { ...duplicate, newid: forged }],
+      });
+      assert.equal(
+        peer.emitted.slice(-1)[0]?.payload.reason,
+        "invalid_creator_id",
+      );
+      assert.equal(board.getSeq(), 1);
+      assert.equal(board.get(copy), undefined);
+      await invoke(peer, "broadcast", {
+        tool: Hand.id,
+        _children: [duplicate],
+      });
+      assert.equal(board.getSeq(), 2);
+      assert.ok(board.get(copy));
     },
   );
 });

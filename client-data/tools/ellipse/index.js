@@ -24,7 +24,6 @@ export const boot = createShapeToolBoot({
     constrain: constrainEqualSpanToBoard,
     duringDrag: true,
   },
-  uidPrefix: "e",
   applyShapeGeometry: (shape, data) => {
     const ellipse = /** @type {SVGEllipseElement} */ (shape);
     const x = data.x ?? data.x2;

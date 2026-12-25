@@ -1,3 +1,4 @@
+import { CREATOR_PREFIX_BY_TOOL } from "../js/creator_id.js";
 import { beginDrawingPerformance } from "../js/drawing_performance.js";
 import { logFrontendEvent } from "../js/frontend_logging.js";
 import { clampCoord, LIMITS } from "../js/message_common.js";
@@ -25,7 +26,6 @@ import { TOOL_BY_ID, TOOL_CODE_BY_ID } from "./manifest.js";
  *     constrain: (state: ShapeToolState, start: Point, x: number, y: number) => void,
  *     duringDrag?: boolean,
  *   },
- *   uidPrefix: string,
  *   applyShapeGeometry: (shape: SVGElement, data: ShapeRuntimeMessage) => void,
  * }} ShapeToolConfig
  */
@@ -205,7 +205,9 @@ export function pressShapeTool(state, x, y, evt) {
   state.currentShape = {
     tool: state.tool,
     type: MutationType.CREATE,
-    id: state.ids.generateUID(state.config.uidPrefix),
+    id: state.ids.generateCreatorID(
+      CREATOR_PREFIX_BY_TOOL[state.config.toolId],
+    ),
     color: state.preferences.getColor(),
     size: state.preferences.getSize(),
     opacity: state.preferences.getOpacity(),

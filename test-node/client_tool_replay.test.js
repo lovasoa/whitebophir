@@ -505,7 +505,8 @@ function createHarness() {
       getOpacity: () => 1,
     },
     ids: {
-      generateUID: (/** @type {string} */ prefix) => `${prefix}-1`,
+      alias: "ABCDEFGH",
+      generateCreatorID: (/** @type {string} */ prefix) => `${prefix}-1`,
     },
     coordinates: {
       toBoardCoordinate: (/** @type {unknown} */ value) =>
@@ -841,7 +842,8 @@ function createInputTools(overrides = {}) {
       getOpacity: () => 1,
     },
     ids: {
-      generateUID: (/** @type {string} */ prefix) => `${prefix}-1`,
+      alias: "ABCDEFGH",
+      generateCreatorID: (/** @type {string} */ prefix) => `${prefix}-1`,
     },
     interaction: createTestInteraction(),
     coordinates: {
@@ -1361,7 +1363,7 @@ test("Pencil keeps up with a burst of touch strokes and preserves every endpoint
   const pencil = await harness.loadTool("pencil");
   globalAny.Tools.toolRegistry.current = pencil;
   let id = 0;
-  globalAny.Tools.ids.generateUID = () => `l-${++id}`;
+  globalAny.Tools.ids.generateCreatorID = () => `l-${++id}`;
   const event = createToolEvent(null, { touches: [] });
   const expected = [];
   // Check the newest endpoint each virtual frame, whichever SVG holds it.
@@ -2648,7 +2650,7 @@ test("Hand selector keeps the original element selected after duplicate", async 
   );
   let nextId = 1;
 
-  globalAny.Tools.ids.generateUID = (/** @type {string} */ prefix) => {
+  globalAny.Tools.ids.generateCreatorID = (/** @type {string} */ prefix) => {
     nextId += 1;
     return `${prefix}-${nextId}`;
   };
@@ -2766,7 +2768,7 @@ test("Hand box selection requires full containment without target bbox reads", a
     return { left: 80, top: 130, right: 300, bottom: 130 };
   });
   let nextId = 1;
-  globalAny.Tools.ids.generateUID = (/** @type {string} */ prefix) => {
+  globalAny.Tools.ids.generateCreatorID = (/** @type {string} */ prefix) => {
     nextId += 1;
     return `${prefix}-${nextId}`;
   };
@@ -2809,7 +2811,7 @@ test("Hand box selection requires full containment without target bbox reads", a
       {
         type: MessageToolMetadata.MutationType.COPY,
         id: "io-selected",
-        newid: "i-2",
+        newid: "r-2",
       },
     ],
   });

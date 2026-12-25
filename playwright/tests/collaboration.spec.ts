@@ -1360,15 +1360,16 @@ test.describe("collaboration and rate limiting", () => {
     await boardPage.waitForSocketConnected();
     await boardPage.waitForAuthoritativeResync();
 
+    const rectId = await boardPage.createItemId("r");
     await page.evaluate(
-      async ({ createType, tool }) => {
+      async ({ rectId, createType, tool }) => {
         const rectangle =
           await window.WBOApp.toolRegistry.bootTool("rectangle");
         if (!rectangle) throw new Error("rectangle tool is unavailable");
         window.WBOApp.writes.drawAndSend({
           tool,
           type: createType,
-          id: "persisted-across-disconnect",
+          id: rectId,
           x: 40,
           y: 40,
           x2: 120,
@@ -1378,19 +1379,17 @@ test.describe("collaboration and rate limiting", () => {
           opacity: 1,
         });
       },
-      { createType: MutationType.CREATE, tool: Rectangle.id },
+      { rectId, createType: MutationType.CREATE, tool: Rectangle.id },
     );
 
     await server.waitForStoredBoard(
       server.dataPath,
       "disconnect-visibility",
-      (storedBoard) => storedBoard["persisted-across-disconnect"] != null,
+      (storedBoard) => storedBoard[rectId] != null,
     );
-    await expect(
-      page.locator("rect#persisted-across-disconnect"),
-    ).toBeVisible();
+    await expect(page.locator(`rect#${rectId}`)).toBeVisible();
 
-    const disconnectState = await page.evaluate(() => {
+    const disconnectState = await page.evaluate((rectId) => {
       return new Promise<{
         awaitingBoardSnapshot: boolean;
         connectionState: string;
@@ -1403,14 +1402,12 @@ test.describe("collaboration and rate limiting", () => {
             connectionState: String(window.WBOApp.connection.state ?? ""),
             statusVisible: !document.getElementById("boardStatusIndicator")
               ?.hidden,
-            rectVisible: !!document.getElementById(
-              "persisted-across-disconnect",
-            ),
+            rectVisible: !!document.getElementById(rectId),
           });
         });
         window.WBOApp.connection.socket?.io?.engine?.close();
       });
-    });
+    }, rectId);
 
     expect(disconnectState).toEqual({
       awaitingBoardSnapshot: true,
@@ -1420,9 +1417,7 @@ test.describe("collaboration and rate limiting", () => {
     });
 
     await boardPage.waitForAuthoritativeResync();
-    await expect(
-      page.locator("rect#persisted-across-disconnect"),
-    ).toBeVisible();
+    await expect(page.locator(`rect#${rectId}`)).toBeVisible();
   });
 
   test("reconnect snapshot replay does not duplicate pencil path data", async ({
@@ -1434,13 +1429,13 @@ test.describe("collaboration and rate limiting", () => {
     await boardPage.waitForSocketConnected();
     await boardPage.waitForAuthoritativeResync();
 
+    const lineId = await boardPage.createItemId("l");
     await page.evaluate(
-      async ({ pencilTool, createType, appendType }) => {
+      async ({ lineId, pencilTool, createType, appendType }) => {
         const nextFrame = () =>
           new Promise<void>((resolve) =>
             requestAnimationFrame(() => resolve()),
           );
-        const lineId = "reconnect-pencil-path";
         const pencil = await window.WBOApp.toolRegistry.bootTool("pencil");
         if (!pencil) throw new Error("pencil tool is unavailable");
         window.WBOApp.writes.drawAndSend({
@@ -1470,6 +1465,7 @@ test.describe("collaboration and rate limiting", () => {
       },
       {
         pencilTool: Pencil.id,
+        lineId,
         createType: MutationType.CREATE,
         appendType: MutationType.APPEND,
       },
@@ -1478,23 +1474,23 @@ test.describe("collaboration and rate limiting", () => {
     await server.waitForStoredBoard(
       server.dataPath,
       "reconnect-pencil-replay",
-      (storedBoard) => storedBoard["reconnect-pencil-path"] != null,
+      (storedBoard) => storedBoard[lineId] != null,
     );
-    await expect(page.locator("path#reconnect-pencil-path")).toBeVisible();
+    await expect(page.locator(`path#${lineId}`)).toBeVisible();
     const initialPathData = await page
-      .locator("path#reconnect-pencil-path")
+      .locator(`path#${lineId}`)
       .getAttribute("d");
     expect(initialPathData).toBeTruthy();
 
     await boardPage.forceSocketDisconnect();
     await boardPage.waitForAuthoritativeResync();
 
-    await expect(page.locator("path#reconnect-pencil-path")).toBeVisible();
-    await expect(page.locator("path#reconnect-pencil-path")).toHaveAttribute(
+    await expect(page.locator(`path#${lineId}`)).toBeVisible();
+    await expect(page.locator(`path#${lineId}`)).toHaveAttribute(
       "d",
       initialPathData ?? "",
     );
-    await expect(page.locator("path#reconnect-pencil-path")).toHaveCount(1);
+    await expect(page.locator(`path#${lineId}`)).toHaveCount(1);
   });
 
   test("slow board boot stabilizes with persisted shapes and an active peer", async ({
@@ -1719,7 +1715,7 @@ test.describe("collaboration and rate limiting", () => {
             window.WBOApp.connection.socket?.emit("broadcast", {
               tool,
               type: deleteType,
-              id: `rate-limit-${index}`,
+              id: window.WBOApp.ids.generateCreatorID("r"),
             });
           }
         },
@@ -1757,15 +1753,17 @@ test.describe("collaboration and rate limiting", () => {
         expect(boardPage.tool("rectangle")).toBeVisible(),
       ]);
 
+      const firstId = await boardPage.createItemId("r");
+      const secondId = await boardPage.createItemId("r");
       await page.evaluate(
-        async ({ createType, tool }) => {
+        async ({ firstId, secondId, createType, tool }) => {
           const rectangle =
             await window.WBOApp.toolRegistry.bootTool("rectangle");
           if (!rectangle) throw new Error("rectangle tool is unavailable");
           window.WBOApp.writes.drawAndSend({
             tool,
             type: createType,
-            id: "buffered-rect-1",
+            id: firstId,
             x: 40,
             y: 40,
             x2: 90,
@@ -1777,7 +1775,7 @@ test.describe("collaboration and rate limiting", () => {
           window.WBOApp.writes.drawAndSend({
             tool,
             type: createType,
-            id: "buffered-rect-2",
+            id: secondId,
             x: 120,
             y: 40,
             x2: 170,
@@ -1787,7 +1785,12 @@ test.describe("collaboration and rate limiting", () => {
             opacity: 1,
           });
         },
-        { createType: MutationType.CREATE, tool: Rectangle.id },
+        {
+          firstId,
+          secondId,
+          createType: MutationType.CREATE,
+          tool: Rectangle.id,
+        },
       );
 
       await expect
@@ -1802,15 +1805,14 @@ test.describe("collaboration and rate limiting", () => {
         server.dataPath,
         "anonymous",
         (storedBoard) =>
-          storedBoard["buffered-rect-1"] != null &&
-          storedBoard["buffered-rect-2"] == null,
+          storedBoard[firstId] != null && storedBoard[secondId] == null,
         5_000,
       );
       await boardPage.waitForBufferedWritesDrained();
       await server.waitForStoredBoard(
         server.dataPath,
         "anonymous",
-        (storedBoard) => storedBoard["buffered-rect-2"] != null,
+        (storedBoard) => storedBoard[secondId] != null,
         10_000,
       );
       await boardPage.waitForSocketConnected();
@@ -1835,8 +1837,8 @@ test.describe("collaboration and rate limiting", () => {
       await peerBoard.gotoBoardShell("anonymous");
       await peerBoard.waitForSocketConnected();
       await peerBoard.waitForAuthoritativeResync();
-      await expect(peerPage.locator("rect#buffered-rect-1")).toBeVisible();
-      await expect(peerPage.locator("rect#buffered-rect-2")).toBeVisible();
+      await expect(peerPage.locator(`rect#${firstId}`)).toBeVisible();
+      await expect(peerPage.locator(`rect#${secondId}`)).toBeVisible();
       await peerPage.close();
     },
   );
@@ -1848,15 +1850,17 @@ test.describe("collaboration and rate limiting", () => {
       await boardPage.waitForSocketConnected();
       await boardPage.waitForAuthoritativeResync();
 
+      const savedId = await boardPage.createItemId("r");
+      const localId = await boardPage.createItemId("r");
       await page.evaluate(
-        async ({ createType, tool }) => {
+        async ({ savedId, localId, createType, tool }) => {
           const rectangle =
             await window.WBOApp.toolRegistry.bootTool("rectangle");
           if (!rectangle) throw new Error("rectangle tool is unavailable");
           window.WBOApp.writes.drawAndSend({
             tool,
             type: createType,
-            id: "persisted-before-disconnect",
+            id: savedId,
             x: 40,
             y: 120,
             x2: 90,
@@ -1868,7 +1872,7 @@ test.describe("collaboration and rate limiting", () => {
           window.WBOApp.writes.drawAndSend({
             tool,
             type: createType,
-            id: "local-only-before-disconnect",
+            id: localId,
             x: 120,
             y: 120,
             x2: 170,
@@ -1878,12 +1882,15 @@ test.describe("collaboration and rate limiting", () => {
             opacity: 1,
           });
         },
-        { createType: MutationType.CREATE, tool: Rectangle.id },
+        {
+          savedId,
+          localId,
+          createType: MutationType.CREATE,
+          tool: Rectangle.id,
+        },
       );
 
-      await expect(
-        page.locator("rect#local-only-before-disconnect"),
-      ).toBeVisible();
+      await expect(page.locator(`rect#${localId}`)).toBeVisible();
       await expect
         .poll(() => boardPage.readWriteStatus())
         .toMatchObject({
@@ -1892,18 +1899,14 @@ test.describe("collaboration and rate limiting", () => {
       await server.waitForStoredBoard(
         server.dataPath,
         "anonymous",
-        (storedBoard) => storedBoard["persisted-before-disconnect"] != null,
+        (storedBoard) => storedBoard[savedId] != null,
       );
 
       await boardPage.forceSocketDisconnect();
       await boardPage.waitForAuthoritativeResync();
 
-      await expect(
-        page.locator("rect#persisted-before-disconnect"),
-      ).toBeVisible();
-      await expect(
-        page.locator("rect#local-only-before-disconnect"),
-      ).not.toBeVisible();
+      await expect(page.locator(`rect#${savedId}`)).toBeVisible();
+      await expect(page.locator(`rect#${localId}`)).not.toBeVisible();
     },
   );
 });

@@ -458,66 +458,73 @@ test("deferred remote ink survives editing, idle commit and baseline replacement
   await page.mouse.move(150, 240);
   await page.mouse.down();
   await page.mouse.move(180, 250);
-  await create("peer-ink");
-  await append("peer-ink", 1000, 900);
-  await append("peer-ink", 1400, 1100);
+  const inkId = await peer.createItemId("l");
+  const copyId = await peer.createItemId("l");
+  const idleId = await peer.createItemId("l");
+  await create(inkId);
+  await append(inkId, 1000, 900);
+  await append(inkId, 1400, 1100);
   await feedback(1400, 1100);
-  const snapshot = await page.evaluate((eraser) => {
-    const rollback = window.WBOApp.optimistic.captureRollback({
-      tool: eraser,
-      type: 3,
-      id: "peer-ink",
-    });
-    if (rollback.kind !== "items") throw Error("Missing item snapshot");
-    return rollback.snapshots[0]?.outerHTML;
-  }, TOOL_CODE_BY_ID.eraser);
+  const snapshot = await page.evaluate(
+    ({ eraser, inkId }) => {
+      const rollback = window.WBOApp.optimistic.captureRollback({
+        tool: eraser,
+        type: 3,
+        id: inkId,
+      });
+      if (rollback.kind !== "items") throw Error("Missing item snapshot");
+      return rollback.snapshots[0]?.outerHTML;
+    },
+    { eraser: TOOL_CODE_BY_ID.eraser, inkId },
+  );
   expect(snapshot).toContain("1400 1100");
   expect(snapshot).not.toContain("visibility: hidden");
-  await append("peer-ink", 1500, 1200);
+  await append(inkId, 1500, 1200);
   await feedback(1500, 1200);
   await peer.emitBroadcast({
     tool: TOOL_CODE_BY_ID.hand,
-    _children: [
-      { type: MutationType.COPY, id: "peer-ink", newid: "peer-copy" },
-    ],
+    _children: [{ type: MutationType.COPY, id: inkId, newid: copyId }],
   });
   await expect
     .poll(() =>
-      page.evaluate(() => {
-        const source = document.getElementById("peer-ink")?.getAttribute("d");
-        const copy = document.getElementById("peer-copy")?.getAttribute("d");
-        return !!copy && copy === source && copy.endsWith("1500 1200");
-      }),
+      page.evaluate(
+        ({ inkId, copyId }) => {
+          const source = document.getElementById(inkId)?.getAttribute("d");
+          const copy = document.getElementById(copyId)?.getAttribute("d");
+          return !!copy && copy === source && copy.endsWith("1500 1200");
+        },
+        { inkId, copyId },
+      ),
     )
     .toBe(true);
-  await append("peer-ink", 1600, 1300);
+  await append(inkId, 1600, 1300);
   await peer.emitBroadcast({
     tool: TOOL_CODE_BY_ID.eraser,
     type: MutationType.DELETE,
-    id: "peer-ink",
+    id: inkId,
   });
-  await expect(page.locator("#peer-ink")).toHaveCount(0);
+  await expect(page.locator(`#${inkId}`)).toHaveCount(0);
   await page.mouse.up();
-  await expect(page.locator("#peer-ink")).toHaveCount(0);
+  await expect(page.locator(`#${inkId}`)).toHaveCount(0);
 
-  await create("peer-idle");
-  await append("peer-idle", 1700, 1400);
-  await expect(page.locator("#drawingArea #peer-idle")).toHaveCount(1);
+  await create(idleId);
+  await append(idleId, 1700, 1400);
+  await expect(page.locator(`#drawingArea #${idleId}`)).toHaveCount(1);
   await page.mouse.down();
-  await append("peer-idle", 1800, 1500);
+  await append(idleId, 1800, 1500);
   await feedback(1800, 1500);
   // refreshAuthoritativeBaseline reads stored SVG; wait for that authoritative
   // snapshot rather than assuming the save has completed with the broadcast.
   await server.waitForStoredBoard(
     server.dataPath,
     boardName,
-    (board) => board["peer-idle"]?.childCount === 2,
+    (board) => board[idleId]?.childCount === 2,
   );
   await page.evaluate(() =>
     window.WBOApp.replay.refreshAuthoritativeBaseline(),
   );
   await page.mouse.up();
-  await expect(page.locator("#drawingArea #peer-idle")).toHaveAttribute(
+  await expect(page.locator(`#drawingArea #${idleId}`)).toHaveAttribute(
     "d",
     /1800 1500$/,
   );
@@ -531,7 +538,7 @@ test("deferred remote ink survives editing, idle commit and baseline replacement
   await server.waitForStoredBoard(
     server.dataPath,
     boardName,
-    (board) => !board["peer-ink"] && board["peer-copy"] && board["peer-idle"],
+    (board) => !board[inkId] && board[copyId] && board[idleId],
   );
   await peerPage.close();
 });

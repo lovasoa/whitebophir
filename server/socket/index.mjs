@@ -665,7 +665,15 @@ async function bootstrapSocketBoard(socket, replay, config, moderation) {
         if (presenceChanged)
           moderationPresenceChanged(board, config, moderation);
       }
-      socket.emit(SocketEvents.BOARDSTATE, permissions.boardState(board));
+      socket.creatorAlias = moderation.creatorAlias(
+        boardName,
+        getSocketUserSecret(socket),
+      );
+      socket.emit(SocketEvents.BOARDSTATE, {
+        ...permissions.boardState(board),
+        creatorAlias: socket.creatorAlias,
+        serverTime: Date.now(),
+      });
       syncedPersistentSockets.delete(socket.id);
       socket.emit(SocketEvents.BROADCAST, replay.replayBatch);
       syncedPersistentSockets.add(socket.id);

@@ -31,7 +31,6 @@ export const boot = createShapeToolBoot({
       );
     },
   },
-  uidPrefix: "s",
   applyShapeGeometry: (shape, data) => {
     const line = /** @type {SVGLineElement} */ (shape);
     if (typeof data.x === "number" && typeof data.y === "number") {

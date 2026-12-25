@@ -273,6 +273,7 @@ export class ConnectionModule {
     window.clearTimeout(this.reconnectTimerId);
     this.reconnectOnVisibleAt = null;
     const Tools = this.getTools();
+    Tools.ids?.clearCreatorIdentity?.();
     if (this.socket)
       Tools.replay.beginAuthoritativeResync({
         preserveBufferedWrites: Tools.writes.isWritePaused(),
@@ -371,17 +372,46 @@ export class ConnectionModule {
         Tools.replay.enqueueIncomingBroadcast(msg);
       });
       on(SocketEvents.BOARDSTATE, (boardState) => {
+        if (
+          typeof boardState?.creatorAlias === "string" &&
+          typeof boardState.serverTime === "number"
+        ) {
+          Tools.ids?.setCreatorIdentity?.(
+            boardState.creatorAlias,
+            boardState.serverTime,
+          );
+        }
         Tools.access.applyBoardState(normalizeBoardState(boardState));
       });
-      on(SocketEvents.MUTATION_REJECTED, function onMutationRejected(payload) {
+      on(SocketEvents.MUTATION_REJECTED, (payload) => {
         if (payload.clientMutationId) {
-          Tools.writes.resolveBufferedWrite(payload.clientMutationId);
+          // Rollback already removed dependent writes. Keep the original error visible.
+          if (!Tools.writes.resolveBufferedWrite(payload.clientMutationId))
+            return;
           Tools.optimistic.rejectMutation(
             payload.clientMutationId,
             payload.reason,
           );
         }
-        Tools.status.showUnknownMutationError(payload.reason);
+        if (
+          payload.reason === "creator_id_time" &&
+          typeof payload.serverTime === "number"
+        ) {
+          Tools.ids.setCreatorIdentity(Tools.ids.alias, payload.serverTime);
+          Tools.status.showBoardStatus(
+            {
+              hidden: false,
+              state: "paused",
+              title: Tools.i18n.t("creator_id_time_error"),
+              detail: "",
+            },
+            8000,
+          );
+        } else if (payload.reason === "invalid_creator_id") {
+          Tools.status.showReloadNotice("creator_id_reload_error");
+        } else {
+          Tools.status.showUnknownMutationError(payload.reason);
+        }
       });
       on(SocketEvents.CONNECT_ERROR, (error) => {
         const data = error.data;
@@ -520,6 +550,7 @@ export class ConnectionModule {
       on(SocketEvents.DISCONNECT, (reason) => {
         if (reason === "io client disconnect") return;
         Tools.connection.state = "disconnected";
+        Tools.ids?.clearCreatorIdentity?.();
         Tools.messages.markUnreadCountUnknown();
         const moderationNotice = Tools.connection.pendingModerationDisconnect;
         if (moderationNotice) {
