@@ -1,5 +1,6 @@
 import path from "node:path";
 import { LIMITS } from "../client-data/js/message_limits.js";
+import { DEFAULT_TOOL_IDS } from "../client-data/tools/manifest.js";
 
 import {
   parseBasePathEnv,
@@ -122,6 +123,13 @@ export const TRUST_PROXY_HOPS = IP_CONFIGURATION.TRUST_PROXY_HOPS;
 
 /** Comma-separated blocked tool ids. */
 export const BLOCKED_TOOLS = parseCommaSeparatedEnv("WBO_BLOCKED_TOOLS");
+
+/** Default tool selected on board startup when no URL parameter overrides it. */
+export const DEFAULT_TOOL = parseEnumEnv(
+  "WBO_DEFAULT_TOOL",
+  [...DEFAULT_TOOL_IDS],
+  "hand",
+);
 
 /** Comma-separated blocked selection button ids. */
 export const BLOCKED_SELECTION_BUTTONS = parseCommaSeparatedEnv(

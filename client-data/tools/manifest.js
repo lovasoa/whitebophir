@@ -345,6 +345,11 @@ export const DRAW_TOOL_IDS = Object.freeze(
 export const TOOLBAR_TOOL_IDS = Object.freeze(
   TOOL_MANIFEST.filter((tool) => tool.toolbar).map((tool) => tool.toolId),
 );
+export const DEFAULT_TOOL_IDS = Object.freeze(
+  TOOL_MANIFEST.filter((tool) => tool.toolbar && !tool.oneTouch).map(
+    (tool) => tool.toolId,
+  ),
+);
 export const TOOLBAR_TOOLS = Object.freeze(
   TOOL_MANIFEST.filter((tool) => tool.toolbar),
 );

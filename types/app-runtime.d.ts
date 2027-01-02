@@ -584,6 +584,7 @@ export type ServerConfig = {
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_VALIDATION_WINDOW_MS?: number | string;
   BLOCKED_TOOLS?: string[];
+  DEFAULT_TOOL?: string;
   BLOCKED_SELECTION_BUTTONS?: number[] | string[];
   BOARD_MODERATORS?: Map<string, Set<string>>;
   MAX_CHILDREN?: number;

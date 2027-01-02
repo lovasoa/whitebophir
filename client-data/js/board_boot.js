@@ -44,6 +44,8 @@ async function bootBoardPage() {
   await tools.toolRegistry.bootInitialTools({
     criticalToolNames: CRITICAL_BOOT_TOOL_NAMES,
     pendingToolName: documentElement.dataset.pendingTool || "",
+    requestedToolName:
+      new URLSearchParams(window.location.search).get("tool") || "",
   });
   stopTemporaryPan();
 
