@@ -1,4 +1,8 @@
-import { boardStateGrantsCapability, TOOL_BY_ID } from "../tools/manifest.js";
+import {
+  boardStateGrantsCapability,
+  DEFAULT_TOOL_IDS,
+  TOOL_BY_ID,
+} from "../tools/manifest.js";
 import { drainPendingMessages, isBlockedToolName } from "./board_page_state.js";
 import {
   bindRenderedToolButtons,
@@ -17,7 +21,17 @@ import { createPreviewQueue } from "./preview_frame.js";
 import MessageCommon from "./message_common.js";
 
 /** @import { AppToolsState, BoardMessage, MountedAppTool, MountedAppToolsState, PendingMessages, ToolBootContext, ToolModule, ToolRuntimeModules, ToolRuntimeState } from "../../types/app-runtime" */
-/** @typedef {{criticalToolNames: string[], pendingToolName: string}} InitialToolBootOptions */
+/** @typedef {{criticalToolNames: string[], pendingToolName: string, requestedToolName?: string}} InitialToolBootOptions */
+
+/**
+ * @param {string | undefined} rawToolName
+ * @returns {string}
+ */
+function normalizeSelectableToolName(rawToolName) {
+  if (typeof rawToolName !== "string") return "";
+  const normalized = rawToolName.trim().toLowerCase();
+  return DEFAULT_TOOL_IDS.includes(normalized) ? normalized : "";
+}
 
 /** @param {AppToolsState} Tools */
 function getAttachedBoardDom(Tools) {
@@ -351,8 +365,14 @@ export class ToolRegistryModule {
       if (!visibleToolNames.has(toolName)) continue;
       await this.bootTool(toolName);
     }
-    if (options.pendingToolName) {
-      await this.activateTool(options.pendingToolName);
+    const preferredToolName =
+      options.pendingToolName ||
+      normalizeSelectableToolName(options.requestedToolName) ||
+      normalizeSelectableToolName(
+        this.getTools().config.serverConfig.DEFAULT_TOOL,
+      );
+    if (preferredToolName) {
+      await this.activateTool(preferredToolName);
     }
     if (
       !this.current &&
